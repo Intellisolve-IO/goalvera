@@ -38,8 +38,12 @@ sys.path.insert(0, str(ROOT / "app/backend-pipeline"))
 
 from review_api.auth import ALLOWLIST_OBJECT, normalize_email  # noqa: E402
 
-PROJECT = os.environ.get("PROJECT_ID", "example-project")
-BUCKET = os.environ.get("BUCKET", f"{PROJECT}-recordings")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deploy_env import load_into_environ, require_project  # noqa: E402
+
+load_into_environ()   # infra/deploy.env, same as infra/config.sh; the environment wins
+PROJECT = os.environ.get("PROJECT_ID", "")
+BUCKET = os.environ.get("BUCKET") or f"{PROJECT}-recordings"
 IDT = "https://identitytoolkit.googleapis.com/v1/projects/{project}/{path}"
 # Only these fields are ever sent on create: no password, no providers, no custom claims.
 CREATE_FIELDS = ("email", "emailVerified", "displayName")
@@ -114,7 +118,7 @@ def main() -> int:
     a = ap.parse_args()
     if a.name and len(a.emails) != 1:
         ap.error("--name goes with exactly one email")
-    idp = GcloudIdentity()
+    idp = GcloudIdentity(require_project(PROJECT))
     if a.action == "check":
         for email in a.emails:
             e = normalize_email(email)

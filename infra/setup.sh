@@ -138,6 +138,11 @@ proj_bind "serviceAccount:$TRIGGER_SA"  roles/eventarc.eventReceiver
 proj_bind "serviceAccount:$GCS_AGENT"   roles/pubsub.publisher     # GCS -> Eventarc
 proj_bind "serviceAccount:$EVENTARC_AGENT" roles/eventarc.serviceAgent
 proj_bind "serviceAccount:$BUILD_SA"    roles/run.builder          # source deploys only
+# The rest of what Cloud Build needs to build and push the images as this account (docs/PREVIEW.md,
+# step 3): write build logs, push to Artifact Registry, read the uploaded source.
+proj_bind "serviceAccount:$BUILD_SA"    roles/logging.logWriter
+proj_bind "serviceAccount:$BUILD_SA"    roles/artifactregistry.writer
+proj_bind "serviceAccount:$BUILD_SA"    roles/storage.objectAdmin
 # upload-api signs URLs through the IAM signBlob API as itself (no key files anywhere).
 gcloud iam service-accounts add-iam-policy-binding "$UPLOAD_SA" \
   --member="serviceAccount:$UPLOAD_SA" --role=roles/iam.serviceAccountTokenCreator >/dev/null
@@ -158,6 +163,11 @@ for _ in 1 2 3 4 5 6; do
   sleep 10
 done
 # Gemini request/response logging stays off: it is off unless someone runs setPublisherModelConfig.
+
+if [[ "$AUDIT_LOGS" == 1 ]]; then
+  say "Data Access audit logs (who read or changed school data)"
+  "$HERE/setup_audit_logs.sh"
+fi
 
 say "Done"
 echo "Bucket:      gs://$BUCKET  (CMEK: $KMS_KEY)"
