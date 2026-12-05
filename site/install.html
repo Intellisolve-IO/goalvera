@@ -495,8 +495,113 @@ tools/build-hosyond35.sh ~/goalvera-flash          # makes a flash bundle and a 
 </code></pre></div>
 <hr />
 <div class="ops-slot"><h2 id="before-you-go-live">Before you go live</h2>
-<p><strong>Privacy: FERPA/COPPA, Gemini data settings, parent notice</strong></p>
-<p><em>Section coming from Ops.</em></p>
+<p>This is for your IT lead and privacy officer, <strong>before any real classroom is recorded</strong>. It is not legal advice. Have district counsel or the privacy officer sign off. Everything below matches what this repository actually does today; where the software cannot do something, it says so.</p>
+<h3 id="who-is-responsible">Who is responsible</h3>
+<p>Your school or district runs Goalvera in <strong>your own Google Cloud project</strong> and <strong>owns the data</strong>. Intellisolve has no access to that project, does not operate the system for you, and is not your vendor or data processor for this deployment. Do not grant project access to anyone outside the district. The software is provided as-is under the <a href="https://github.com/Intellisolve-IO/goalvera/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache License 2.0</a>, with no warranty. You are also Google's customer for the cloud services (storage, speech-to-text, Vertex AI).</p>
+<h3 id="student-privacy-and-recording-rules">Student-privacy and recording rules</h3>
+<ul>
+<li><strong>FERPA.</strong> Classroom audio, transcripts, teacher notes, IEPs and the roster are education records. Keep them under district control. Give access only to named school officials who need them for school use (the allowlist in Phase 5).</li>
+<li><strong>COPPA.</strong> Many students will be under 13. The school authorizes this use for education only. Do not use the data for advertising, selling or any other commercial purpose.</li>
+<li><strong>Your state's student-data-privacy law.</strong> Check it and follow it; every state is a little different.</li>
+<li><strong>Recording classrooms.</strong> Before any recorder is turned on, check district policy and your state's recording-consent law. Notify parents and staff, and collect whatever consent the district requires.</li>
+</ul>
+<h3 id="gemini-and-google-cloud-settings">Gemini and Google Cloud settings</h3>
+<p>The deploy scripts already send speech and note-drafting through <strong>Vertex AI and Speech-to-Text in your project</strong>, under Google Cloud terms — not a consumer Gemini or AI Studio account. Do not add a <code>GOOGLE_API_KEY</code> or <code>GEMINI_API_KEY</code> to the live services.</p>
+<p>What the setup already does:</p>
+<ul>
+<li>Stores data in <strong>us-east1</strong> (bucket, keys, Cloud Run, the activity journal) and runs speech-to-text and Gemini in Google's <strong>us</strong> multi-region. Leave those defaults if you are a US school.</li>
+<li>Turns <strong>Gemini prompt caching off</strong> and checks that it stuck (<code>infra/setup.sh</code>).</li>
+<li>Leaves <strong>Gemini request/response logging off</strong>. It stays off unless someone later turns it on. Do not turn it on.</li>
+<li>Replaces the session student's first name with <strong>"the student"</strong> in Gemini prompts (and in the IEP goal text sent with them). Other names spoken in the room can still appear in the transcript that is sent. Recorders separate speakers as "Speaker 1, Speaker 2" and do <strong>not</strong> create voiceprints. Photos, if you later enable Teacher Notes, cannot be name-stripped before they are sent.</li>
+</ul>
+<p>What you still need to confirm:</p>
+<ul>
+<li>In your Google Cloud terms, that <strong>Google does not use your prompts or audio to train models</strong>. That is the usual Vertex / Google Cloud position; the repo does not set a separate "no training" switch.</li>
+<li>Leave Speech-to-Text data-logging programs off (the scripts do not opt in).</li>
+<li>If you later turn on Teacher Notes materials (<code>setup_materials.sh</code>), the image and SVG models default to a <strong>global</strong> location, not the US. Do not enable that until your privacy officer agrees, or until you can set a US location.</li>
+</ul>
+<h3 id="security-basics">Security basics</h3>
+<p><code>infra/setup.sh</code> already uses least-privilege service accounts, encrypts the bucket with your Cloud KMS key (and classroom audio with a separate HSM wrap key), turns on <strong>public access prevention</strong>, and keeps secrets in Secret Manager. Device tokens are one per recorder; the cloud stores only a hash. Keep each recorder physically safe: the board stores the school Wi-Fi password.</p>
+<p>You still need to:</p>
+<ul>
+<li>Keep the staff allowlist to <strong>named people only</strong>, and remove accounts when staff leave (Phase 10).</li>
+<li>Turn on <strong>2-step verification (MFA)</strong> for every person who can sign in or administer the project. The setup scripts do not do this.</li>
+<li>Turn on <strong>data-access audit logs</strong> in Google Cloud for Cloud Storage and BigQuery. The app's Activity Log is required and is already on; those Google audit logs are not turned on by the scripts.</li>
+<li>Never make the recordings or firmware bucket public.</li>
+</ul>
+<h3 id="retention-and-deletion">Retention and deletion</h3>
+<p>Default auto-delete rules (<code>infra/config.sh</code>, applied by <code>setup.sh</code>):</p>
+<div class="tablewrap"><table>
+<thead>
+<tr>
+<th>What</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Raw classroom audio (<code>rec/</code>)</td>
+<td><strong>7 days</strong></td>
+</tr>
+<tr>
+<td>Transcripts, drafts, approvals, session audit files, class materials</td>
+<td><strong>30 days</strong></td>
+</tr>
+<tr>
+<td>Temporary pipeline files and phone-recording pieces (<code>work/</code>, <code>web/</code>)</td>
+<td><strong>1 day</strong></td>
+</tr>
+<tr>
+<td>Parent-email send log (<code>parent_email/</code>)</td>
+<td><strong>365 days</strong></td>
+</tr>
+<tr>
+<td>App logs (Cloud Logging)</td>
+<td><strong>7 days</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>If your district needs different windows, set <code>AUDIO_RETENTION_DAYS</code> or <code>DERIVED_RETENTION_DAYS</code> in <code>infra/deploy.env</code> <strong>before</strong> you run <code>setup.sh</code>, or update the bucket's lifecycle later.</p>
+<p>The software does <strong>not</strong> auto-delete everything:</p>
+<ul>
+<li>Weekly <strong>planner</strong> records (plans, per-student summaries and notes) stay until you delete them.</li>
+<li>The <strong>roster</strong> (names, IEPs) under <code>config/</code> stays until you replace or delete it.</li>
+<li>The <strong>Activity Log</strong> in BigQuery has no expiration (internal IDs only; staff emails are stored when an access change is logged).</li>
+<li>Teacher Notes <strong>photos</strong> get a 7-day rule only if you later run <code>setup_media.sh</code> (see Known gap 7).</li>
+</ul>
+<p><strong>A parent's deletion request:</strong> there is no one-click "delete this student." For each of their sessions run <code>./infra/delete_session.py &lt;recording_id&gt;</code> (dry run first, then <code>--yes</code>). Then <code>./infra/delete_planner.py --student &lt;student_id&gt; --yes</code>. Remove them from the roster (see Known gap 1). Ask teachers to delete any downloaded PDFs, and check the recorder's SD card if an upload never finished. Activity Log rows (IDs) remain. See Phase 10 and <code>docs/deletion-runbook.md</code>.</p>
+<p><strong>Legal holds:</strong> the repo has no hold button, and <strong>soft delete is off</strong>, so a deletion or the 7/30-day timer is permanent. If records must be kept, copy them out or raise/pause the lifecycle <strong>before</strong> the window runs out.</p>
+<h3 id="if-data-is-exposed">If data is exposed</h3>
+<p>Name a person (and a backup) who is called if recordings, notes or the roster leak. Follow your district's breach procedure and your state's notice rules — this software does not send those notices for you. For a bug in the software itself, use the private reporting path in <a href="https://github.com/Intellisolve-IO/goalvera/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer"><code>SECURITY.md</code></a>. Never put student data in a public GitHub issue.</p>
+<h3 id="using-claude-safely-with-real-data-nearby">Using Claude safely with real data nearby</h3>
+<p>The rules in <a href="#how-to-use-claude-or-any-ai-safely-for-this">How to use Claude</a> still apply, plus these:</p>
+<ul>
+<li><strong>Never paste real student data, rosters, recordings, transcripts, notes, IEPs, or keys and secrets</strong> into Claude or any other chat AI.</li>
+<li>When you need help, use the fictional Everyday Heroes Academy demo roster, or redact names, IDs and emails from any <code>gcloud</code> or log output first. <code>./infra/check_logs.py</code> can scan logs for first names from the roster.</li>
+</ul>
+<div class="prompt"><div class="prompt-head"><span>Prompt for Claude or any AI assistant</span><button type="button" class="copy" data-copy>Copy prompt</button></div><pre><code>I am the IT manager for a US school that self-hosts open-source Goalvera (https://github.com/Intellisolve-IO/goalvera) in our own Google Cloud project ______. Read docs/DEPLOY-SCHOOLS.md (the &quot;Before you go live&quot; section), infra/setup.sh and infra/config.sh.
+
+I will paste redacted command output only: no student names, rosters, transcripts, recordings, tokens, keys or secrets. Help me check: (1) the recordings bucket is not public and has public-access prevention, (2) IAM members are least-privilege — flag Owner, Editor, allUsers, allAuthenticatedUsers, or project-wide storage roles on people who should not have them, (3) Cloud Logging retention, whether Gemini prompt caching is off, and whether request/response logging was left off, (4) bucket lifecycle rules against the defaults (audio 7 days, transcripts and drafts 30 days) and anything with no auto-delete (planner/, config/, the BigQuery journal).
+
+Ask me to run specific read-only gcloud commands, one at a time, and tell me how to redact the output. Then give me a short findings list I can take to our privacy officer. Do not tell me to loosen security to &quot;fix&quot; a problem.
+</code></pre></div>
+<div class="prompt"><div class="prompt-head"><span>Prompt for Claude or any AI assistant</span><button type="button" class="copy" data-copy>Copy prompt</button></div><pre><code>Draft a one-page, plain-language notice that our school can send to parents and staff before we turn on classroom recorders for Goalvera, an open-source tool we will run in our own Google Cloud project. We own the data; the software maker does not have access. Recorders capture classroom audio; we transcribe it and draft teacher notes (including IEP-goal progress) with Vertex AI Gemini in our project, in the US. The student's first name is replaced with &quot;the student&quot; in AI prompts; other names spoken in class may still be in the transcript. Defaults: raw audio is deleted after 7 days, transcripts and notes after 30 days, unless we set something else. Staff access is by named allowlist. This is for educational use only.
+
+Do not invent features. Leave blanks for: school name, who to contact, the consent we will ask for, and our retention if it differs. Label the draft &quot;for district review — not legal advice.&quot; We will have counsel review it before it goes out. I will not paste any real student data.
+</code></pre></div>
+<h3 id="go-live-checklist">Go-live checklist</h3>
+<p>Have the privacy officer (or counsel) initial each item before the first real recording.</p>
+<ul>
+<li>[ ] We understand that we, not Intellisolve, operate this system and own the data, and that the software is provided as-is under Apache 2.0.</li>
+<li>[ ] Counsel or the privacy officer has signed off under FERPA, COPPA, our state student-data-privacy law, and our recording-consent rules.</li>
+<li>[ ] Parents and staff have been notified, and required consent is on file, before any recorder is turned on.</li>
+<li>[ ] The project uses Vertex AI in our Google Cloud account (no consumer AI key); the region is the US; Gemini caching is off; request/response logging is off; we have confirmed Google will not train on this data under our cloud terms.</li>
+<li>[ ] Only named staff are on the allowlist; MFA is on for those accounts and for project admins; data-access audit logs are on; the bucket is not public; secrets are in Secret Manager.</li>
+<li>[ ] We have set retention for audio and notes (defaults: 7 and 30 days, unless we changed them), we know planner records and the roster are not auto-deleted, and we have a written way to honor a parent's deletion request and to preserve records for a legal hold.</li>
+<li>[ ] We have named who to call if data is exposed, and we know our breach-notice duties.</li>
+<li>[ ] Staff know not to paste student data, recordings, transcripts or secrets into Claude or any chat AI.</li>
+<li>[ ] We are not putting a real student roster into the system until Known gap 1 is resolved (deploys overwrite the roster with the demo file).</li>
+</ul>
 </div><hr />
 <h2 id="phase-10-day-2-operations">Phase 10. Day-2 operations</h2>
 <h3 id="updating-goalvera">Updating Goalvera</h3>
