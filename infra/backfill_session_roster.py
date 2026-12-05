@@ -39,8 +39,12 @@ from common.classcodes import find_class, resolve_session  # noqa: E402
 from pipeline_service.records import ROSTER_FIELDS  # noqa: E402
 from review_api.store import Conflict  # noqa: E402
 
-PROJECT = os.environ.get("PROJECT_ID", "example-project")
-BUCKET = os.environ.get("BUCKET", f"{PROJECT}-recordings")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deploy_env import load_into_environ, require_project  # noqa: E402
+
+load_into_environ()   # infra/deploy.env, same as infra/config.sh; the environment wins
+PROJECT = os.environ.get("PROJECT_ID", "")
+BUCKET = os.environ.get("BUCKET") or f"{PROJECT}-recordings"
 RID_RE = re.compile(r"^rec_[A-Za-z0-9_]{1,120}$")
 SRC_RE = re.compile(r"^rec/[a-z0-9-]+/\d{8}_\d{6}_(?P<code>[A-Za-z0-9_-]+)\.wav$")
 
@@ -117,10 +121,10 @@ def main() -> int:
         store = LocalStore(a.local_dir)
     elif a.adc:
         from review_api.store import GcsStore
-        store = GcsStore(BUCKET, PROJECT)
+        store = GcsStore(BUCKET, require_project(PROJECT))
     else:
         from review_api.store import GcloudCliStore
-        store = GcloudCliStore(BUCKET, PROJECT)
+        store = GcloudCliStore(BUCKET, require_project(PROJECT))
     roster = json.loads(Path(a.roster).read_text()) if a.roster else store.read_json("config/demo_roster.json")
     if not roster:
         print("no roster found", file=sys.stderr)

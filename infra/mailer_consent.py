@@ -151,14 +151,21 @@ def test_send(client: dict, refresh: str, to: str) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--client-json", required=True, help="the OAuth client JSON downloaded from the Cloud console")
-    ap.add_argument("--sender", default=cfg("MAILER_SENDER_MAILBOX", "snowwhite@staff.example"))
-    ap.add_argument("--project", default=cfg("PROJECT_ID", "example-project"))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from deploy_env import load_into_environ, require_project
+    load_into_environ()   # infra/deploy.env, same as infra/config.sh; the environment wins
+    ap.add_argument("--sender", default=cfg("MAILER_SENDER_MAILBOX", ""),
+                    help="the sender mailbox (default: MAILER_SENDER_MAILBOX from infra/deploy.env)")
+    ap.add_argument("--project", default=cfg("PROJECT_ID", ""))
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--manual", action="store_true", help="paste the address the browser lands on")
     ap.add_argument("--no-browser", action="store_true", help="print the link, don't open a browser")
     ap.add_argument("--dry-run", action="store_true", help="check everything, store nothing")
-    ap.add_argument("--test-to", help="send one test email to this staff.example address afterwards")
+    ap.add_argument("--test-to", help="send one test email to this address (in the sender's domain) afterwards")
     a = ap.parse_args()
+    require_project(a.project)
+    if not a.sender:
+        ap.error("set MAILER_SENDER_MAILBOX in infra/deploy.env or pass --sender")
     client = load_client(a.client_json)
     redirect = f"http://127.0.0.1:{a.port}/"
     link, verifier, state = auth_link(client, redirect, a.sender)

@@ -23,6 +23,10 @@ sys.path.insert(0, str(HERE))
 from upload_recording import call, fingerprint, put, upload_one  # noqa: E402
 
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "infra"))
+from deploy_env import load_into_environ, require_project  # noqa: E402
+
+load_into_environ()   # infra/deploy.env; the environment wins
 BASE = os.environ["GOALVERA_UPLOAD_URL"].rstrip("/")
 DEVICE = "smoke-test-" + time.strftime("%H%M%S")
 PY = sys.executable
@@ -35,6 +39,7 @@ def check(name: str, ok: bool) -> None:
 
 
 def main() -> int:
+    require_project(os.environ.get("PROJECT_ID", ""))
     with tempfile.TemporaryDirectory() as d:
         tok_file = os.path.join(d, "t")
         subprocess.run([PY, str(ROOT / "infra/device_token.py"), "create", DEVICE, "--out", tok_file], check=True)
@@ -77,8 +82,9 @@ def main() -> int:
         check("revoked device is refused (401)", st == 401)
 
     # clean the smoke object
-    subprocess.run(["gcloud", "storage", "rm", f"gs://{os.environ.get('BUCKET', 'example-project-recordings')}/rec/{DEVICE}/**",
-                    "--project", os.environ.get("PROJECT_ID", "example-project"), "--quiet"],
+    project = require_project(os.environ.get("PROJECT_ID", ""))
+    subprocess.run(["gcloud", "storage", "rm", f"gs://{os.environ.get('BUCKET') or project + '-recordings'}/rec/{DEVICE}/**",
+                    "--project", project, "--quiet"],
                    capture_output=True)
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")

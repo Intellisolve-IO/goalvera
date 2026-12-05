@@ -19,13 +19,18 @@ import datetime as dt
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import secrets
 import subprocess
 import sys
 
-PROJECT = os.environ.get("PROJECT_ID", "example-project")
-BUCKET = os.environ.get("BUCKET", f"{PROJECT}-recordings")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deploy_env import load_into_environ, require_project  # noqa: E402
+
+load_into_environ()   # infra/deploy.env, same as infra/config.sh; the environment wins
+PROJECT = os.environ.get("PROJECT_ID", "")
+BUCKET = os.environ.get("BUCKET") or f"{PROJECT}-recordings"
 OBJECT = "control/devices.json"
 DEVICE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 
@@ -37,6 +42,7 @@ def main() -> int:
     ap.add_argument("--out", help="write the token to this file (chmod 600) instead of stdout")
     a = ap.parse_args()
 
+    require_project(PROJECT)
     os.environ.setdefault("GOOGLE_CLOUD_QUOTA_PROJECT", PROJECT)
     from google.api_core.exceptions import NotFound
     from google.cloud import storage

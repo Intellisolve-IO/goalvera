@@ -46,6 +46,15 @@ export CLOUDSDK_CORE_PROJECT="${PROJECT_ID}"
 # (Everyday Heroes Academy, roster app/samples/demo_roster.json). demo-school is
 # the placeholder profile (badge DS; roster app/samples/profiles/demo-school/).
 : "${SCHOOL_PROFILE:=everyday-heroes}"
+# A real school sets SCHOOL_PROFILE to its own short id (e.g. myschool). The two fictional demo
+# profiles keep the demo's defaults below (staff.example mail domains, materials models in
+# "global", the custom-domain mapping for staff.example, deploys only from main). Any other
+# profile gets the school defaults: no demo domains, US-region materials models, and the deploy
+# checks in deploy_review.sh (require_school_settings) that stop on a missing setting.
+case "$SCHOOL_PROFILE" in
+  everyday-heroes|demo-school) GOALVERA_DEMO_PROFILE=1 ;;
+  *) GOALVERA_DEMO_PROFILE=0 ;;
+esac
 
 # Hosted review screen (Cloud Run + Identity Platform)
 : "${REVIEW_SERVICE:=review}"
@@ -74,7 +83,9 @@ REVIEW_SA="${REVIEW_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 # (infra/setup_materials.sh creates them, infra/mailer_consent.py fills them). No domain-wide delegation.
 : "${PROFILE_SELF_EDIT_ACCESS:=off}"           # My profile: on = people may change their own role / email
 : "${MATERIALS_EMAIL_DEFAULT:=on}"             # demo school: on until an admin turns it off (logged)
-: "${MATERIALS_MAIL_DOMAINS:=staff.example}"  # recipients must be in these domains
+# Recipients must be in these domains (comma-separated). Demo profiles: staff.example.
+# A school must set its own staff domain in infra/deploy.env (deploy_review.sh stops if unset).
+if [[ "$GOALVERA_DEMO_PROFILE" == 1 ]]; then : "${MATERIALS_MAIL_DOMAINS:=staff.example}"; else : "${MATERIALS_MAIL_DOMAINS:=}"; fi
 # Weekly parent email: demo redirect on by default (every parent
 # email goes to the teacher's own inbox); an admin can change it in Settings (logged).
 : "${PARENT_EMAIL_REDIRECT_DEFAULT:=on}"
@@ -87,14 +98,25 @@ REVIEW_SA="${REVIEW_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 # set "password" to switch Google sign-in off again (redeploy).
 : "${IDP_PROVIDERS:=password,google.com}"
 : "${MAILER_SENDER_MAILBOX:=}"                 # e.g. notifications@your-domain
-: "${MAILER_FROM:=notifications@staff.example}"  # From address; an alias of the sender mailbox
-: "${PARENT_EMAIL_REDIRECT_DOMAIN:=staff.example}"  # demo redirect may only send to this domain
+# From address (an alias of the sender mailbox) and the only domain the parent-email redirect may
+# send to. Demo profiles: staff.example. Schools: MAILER_FROM defaults to the sender mailbox and the
+# redirect domain to the first MATERIALS_MAIL_DOMAINS entry.
+if [[ "$GOALVERA_DEMO_PROFILE" == 1 ]]; then
+  : "${MAILER_FROM:=notifications@staff.example}"
+  : "${PARENT_EMAIL_REDIRECT_DOMAIN:=staff.example}"
+else
+  : "${MAILER_FROM:=${MAILER_SENDER_MAILBOX}}"
+  : "${PARENT_EMAIL_REDIRECT_DOMAIN:=${MATERIALS_MAIL_DOMAINS%%,*}}"
+fi
 : "${MAILER_CLIENT_SECRET:=mailer-oauth-client}"
 : "${MAILER_TOKEN_SECRET:=mailer-refresh-token}"
 : "${MATERIALS_SVG_MODEL:=gemini-3.8-flash}"       # SVG drafts (text model; verified in this project Oct 10)
-: "${MATERIALS_SVG_LOCATION:=global}"
+# Where the materials models run. Demo profiles keep "global" (verified Oct 10). Schools default
+# to a US region so classroom materials prompts stay in the US; override if the model isn't
+# offered there (check Vertex AI model availability for your region).
+if [[ "$GOALVERA_DEMO_PROFILE" == 1 ]]; then : "${MATERIALS_SVG_LOCATION:=global}"; else : "${MATERIALS_SVG_LOCATION:=us-central1}"; fi
 : "${MATERIALS_IMAGE_MODEL:=gemini-3.1-flash-lite-image}"   # photo-style flashcards (image model, ~2/min quota; paced)
-: "${MATERIALS_IMAGE_LOCATION:=global}"
+if [[ "$GOALVERA_DEMO_PROFILE" == 1 ]]; then : "${MATERIALS_IMAGE_LOCATION:=global}"; else : "${MATERIALS_IMAGE_LOCATION:=us-central1}"; fi
 
 # Admin activity journal: this school's own BigQuery dataset, add-only for the app
 : "${JOURNAL_DATASET:=goalvera_journal}"
@@ -111,3 +133,40 @@ JOURNAL_READER_SA="${JOURNAL_READER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.c
 : "${REC_KMS_KEYRING:=${KEYRING}}"
 : "${REC_KMS_KEY:=recording-wrap}"   # "recordings" is the bucket CMEK key
 REC_KMS_KEYRING_PATH="projects/${PROJECT_ID}/locations/${REC_KMS_LOCATION}/keyRings/${REC_KMS_KEYRING}"
+
+# Custom domain for the review site (deploy_review.sh). REVIEW_VERIFIED_DOMAIN is the domain you
+# verified in Google Search Console (gcloud domains verify <domain>) that REVIEW_DOMAIN sits under,
+# e.g. REVIEW_DOMAIN=review.myschool.org + REVIEW_VERIFIED_DOMAIN=myschool.org. Empty = no mapping
+# is created and the review site stays on its https://review-<project number>.<region>.run.app address.
+if [[ "$GOALVERA_DEMO_PROFILE" == 1 ]]; then : "${REVIEW_VERIFIED_DOMAIN:=staff.example}"; else : "${REVIEW_VERIFIED_DOMAIN:=}"; fi
+
+# Where deploy_review.sh may deploy from. 1 = only a clean checkout of origin/main (the demo's
+# rule since Oct 9; ALLOW_NON_MAIN=1 is the emergency override). 0 = also a release tag, or a copy
+# with no git history (ZIP download), with a warning; other branches and local edits still stop.
+if [[ "$GOALVERA_DEMO_PROFILE" == 1 ]]; then : "${DEPLOY_REQUIRE_MAIN:=1}"; else : "${DEPLOY_REQUIRE_MAIN:=0}"; fi
+
+# Data Access audit logs (setup_audit_logs.sh): the services that read or write school data.
+# On by default for a real school, off for the demo profiles (setup.sh runs setup_audit_logs.sh).
+if [[ "$GOALVERA_DEMO_PROFILE" == 1 ]]; then : "${AUDIT_LOGS:=0}"; else : "${AUDIT_LOGS:=1}"; fi
+: "${AUDIT_LOG_SERVICES:=storage.googleapis.com cloudkms.googleapis.com aiplatform.googleapis.com speech.googleapis.com bigquery.googleapis.com secretmanager.googleapis.com identitytoolkit.googleapis.com}"
+
+# Settings a real school must set before the review deploy. Demo profiles skip this.
+require_school_settings() {
+  [[ "$GOALVERA_DEMO_PROFILE" == 1 ]] && return 0
+  local missing=() v
+  [[ -n "$MATERIALS_MAIL_DOMAINS" ]] || missing+=("MATERIALS_MAIL_DOMAINS (your staff email domain, e.g. myschool.org)")
+  for v in MATERIALS_MAIL_DOMAINS MAILER_FROM PARENT_EMAIL_REDIRECT_DOMAIN REVIEW_DOMAIN REVIEW_VERIFIED_DOMAIN MAILER_SENDER_MAILBOX; do
+    case "${!v:-}" in
+      *staff.example*|*example.org*|*example.com*) missing+=("$v (still a demo/example value: ${!v})") ;;
+    esac
+  done
+  if [[ -n "$REVIEW_VERIFIED_DOMAIN" && "$REVIEW_DOMAIN" != "$REVIEW_VERIFIED_DOMAIN" && "$REVIEW_DOMAIN" != *".$REVIEW_VERIFIED_DOMAIN" ]]; then
+    missing+=("REVIEW_VERIFIED_DOMAIN ($REVIEW_VERIFIED_DOMAIN) must be REVIEW_DOMAIN ($REVIEW_DOMAIN) or a parent of it")
+  fi
+  if (( ${#missing[@]} )); then
+    printf 'refusing to deploy: set these in infra/deploy.env (see infra/deploy.env.example):\n' >&2
+    printf '  - %s\n' "${missing[@]}" >&2
+    echo "Nothing was deployed." >&2
+    return 1
+  fi
+}

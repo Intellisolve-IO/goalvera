@@ -38,19 +38,19 @@ Everything here comes from the scripts in this repository (`infra/`, `firmware/r
 The repository was written by the team that runs the Goalvera demo, then published. A fresh school will hit these. None is a reason to stop, but tell your AI assistant about them (the [starter prompt](#the-starter-prompt) does).
 
 1. **Your roster is not turn-key.** `infra/deploy.sh` and `infra/deploy_review.sh` copy `app/samples/demo_roster.json` (the **fictional** Everyday Heroes Academy) to `gs://<project>-recordings/config/demo_roster.json` on every deploy. The review site uses that file for teachers, classes and students. There is no documented, supported way to load a real school roster, and nothing keeps a real roster from being overwritten by the next deploy. **Do not put real student names in a public fork.** Until this is fixed, treat your first deployment as a pilot on fictional data.
-2. **Domain mapping is hard-wired to someone else's domain.** `infra/deploy_review.sh` only creates the custom-domain mapping when the verified domain is the literal string `staff.example`. For your school it will print "not verified" and carry on. Use the plain Cloud Run address (`https://review-<PROJECT_NUMBER>.us-east1.run.app`) or map your own domain by hand.
-3. **Deploys insist on a clean `origin/main`.** `infra/deploy_review.sh` refuses to run unless your checkout is exactly `origin/main` with no edits to `app/` or `infra/`. A downloaded ZIP has no git history and is refused, and so is a clone where you edited the roster. `ALLOW_NON_MAIN=1` is the script's own override.
-4. **The Python helpers ignore `infra/deploy.env`.** `device_token.py`, `review_allowlist.py`, `signin_accounts.py`, `delete_session.py`, `check_logs.py` and others default to `PROJECT_ID=example-project`. Always `export PROJECT_ID=...` in your shell first.
-5. **Defaults still point at the demo.** `MATERIALS_MAIL_DOMAINS`, `MAILER_FROM` and `PARENT_EMAIL_REDIRECT_DOMAIN` default to `staff.example`; the firmware's `RECORDER_UPLOAD_URL` defaults to `https://upload.example.org` and its OTA bucket and manifest URL to `example-project-firmware`. Set your own (Phases 3 and 9).
+2. **Fixed: the custom domain comes from your settings.** `infra/deploy_review.sh` maps `REVIEW_DOMAIN` only when you set `REVIEW_VERIFIED_DOMAIN` in `infra/deploy.env` to a domain you verified with Google (`gcloud domains verify <your-domain>`) that `REVIEW_DOMAIN` sits under. Leave it unset at first: the script skips the mapping and prints the plain Cloud Run address (`https://review-<PROJECT_NUMBER>.us-east1.run.app`) to use.
+3. **Fixed: you can deploy from a release tag or a ZIP download.** For a school (any `SCHOOL_PROFILE` other than the demo's), `infra/deploy_review.sh` accepts a clean `origin/main`, a clean release tag (for example `git checkout v1.2.0`), or a copy with no git history (a ZIP), and prints a WARNING for the last two. A git checkout with uncommitted edits to `app/` or `infra/` is still refused; commit them or set `ALLOW_NON_MAIN=1` if you know why. The demo profile still deploys only from `main` (`DEPLOY_REQUIRE_MAIN=1`).
+4. **Fixed: the Python helpers read `infra/deploy.env`.** `device_token.py`, `review_allowlist.py`, `signin_accounts.py`, `delete_session.py`, `check_logs.py` and the rest take `PROJECT_ID` (and `BUCKET`) from `infra/deploy.env`, and stop with a clear message if it is missing instead of falling back to `example-project`. A value you `export` in the shell still wins.
+5. **Partly fixed: no more demo mail defaults.** For a school, `MATERIALS_MAIL_DOMAINS` has no default and is required; `MAILER_FROM` defaults to your `MAILER_SENDER_MAILBOX` and `PARENT_EMAIL_REDIRECT_DOMAIN` to your first mail domain. `deploy_review.sh` refuses to deploy if any of them is empty or still says `staff.example`, `example.org` or `example.com`. **Still open:** the firmware's `RECORDER_UPLOAD_URL` defaults to `https://upload.example.org` and its OTA bucket and manifest URL to `example-project-firmware`. Set your own (Phase 9).
 6. **The recorder firmware is built by you, not downloaded.** There is no published release. The build needs ESP-IDF 5.4.x, **your** recording public key from Cloud KMS, and your upload URL. The OTA signing key and bucket in the repo are placeholders, so a school build has no automatic update channel unless you create one (`firmware/recorder-idf/docs/ota.md`).
 7. **Teacher Notes photo/QR setup is blocked on `main`.** On `main`, `infra/setup_media.sh` stops unless the project id is the demo's. The fix is in open pull request [#2](https://github.com/Intellisolve-IO/goalvera/pull/2). Skip that step until it is merged.
-8. **Missing build permissions.** `infra/setup.sh` gives the builder account only `roles/run.builder`. `docs/PREVIEW.md` lists more roles the builds needed. If a deploy fails on permissions, see [Troubleshooting](#troubleshooting).
-9. **`infra/setup_rec_key.sh` is a dry run unless you set `APPLY=1`,** and its last command updates the pipeline service, so run it after the pipeline is deployed.
+8. **Fixed: build permissions.** `infra/setup.sh` now gives the builder account every role `docs/PREVIEW.md` lists: `roles/run.builder`, `roles/logging.logWriter`, `roles/artifactregistry.writer` and `roles/storage.objectAdmin`. If you ran an older `setup.sh`, run it again (it is safe to re-run).
+9. **Fixed: `infra/setup_rec_key.sh` checks the order.** It first checks that the key ring, the pipeline service account and the deployed pipeline service exist, and stops with the step to run if one is missing. It is still a dry run until you set `APPLY=1` (the HSM key costs about $2.50 a month), and it says so. It is safe to re-run.
 10. **No Terraform.** `app/cloud-terraform/` is a stub. Everything is shell scripts.
 11. **There is no one-step delete for one student's data.** You can delete a single recording session (`infra/delete_session.py`), but not everything about one student in one go. Planner data, the roster and IEPs, and the activity journal never auto-expire. There is also no legal-hold option to freeze records that the usual retention rules would otherwise delete.
-12. **The scripts do not turn on staff MFA or Google data-access audit logs.** Schools have to enable both by hand in the Google Cloud and Identity Platform (or Workspace) consoles.
+12. **Partly fixed: audit logs on, MFA by hand.** `infra/setup.sh` now turns on Google **Data Access audit logs** (who read or changed data) for Cloud Storage, Cloud KMS, Vertex AI, Speech-to-Text, BigQuery, Secret Manager and Identity Platform, through `infra/setup_audit_logs.sh` (`--check` only reports). They are kept for `LOG_RETENTION_DAYS` (7) days in the `_Default` log bucket and are billable past Logging's free allotment. **Staff MFA (two-step sign-in) is still yours to turn on**, in Google Workspace (or Identity Platform) for staff and in Google Cloud for project admins. An app-side check is a later item.
 13. **Only the session student's first name is masked before audio notes go to Gemini.** Other names spoken in the classroom can still appear in the transcript that is sent.
-14. **Classroom-materials AI models default to Google's global region, not the US.** Speech-to-text and the main Gemini drafts run in the `us` multi-region, but the materials models (`MATERIALS_SVG_LOCATION` and `MATERIALS_IMAGE_LOCATION` in `infra/config.sh`) default to `global`. Set them to a US location if your district requires it.
+14. **Fixed: classroom-materials AI models run in the US.** For a school, `MATERIALS_SVG_LOCATION` and `MATERIALS_IMAGE_LOCATION` default to `us-central1` instead of `global`. Both can be changed in `infra/deploy.env`.
 
 ---
 
@@ -107,7 +107,7 @@ The deployment guide is docs/DEPLOY-SCHOOLS.md in that repo. Read it first, then
 
 My context: Google Cloud project id: ______ . Billing is set up: yes/no. I work in Google Cloud Shell. The only supported recorder is the Hosyond ESP32-S3 3.5" board. I am in the US.
 
-Known problems in the repo (from the guide): the sample roster is fictional and overwritten on every deploy; deploy_review.sh only maps the domain "staff.example"; deploy_review.sh needs a clean origin/main; the Python helpers default to PROJECT_ID=example-project unless I export it; the firmware needs my own upload URL and recording public key.
+Known problems in the repo (from the guide): the sample roster is fictional and overwritten on every deploy; deploy_review.sh maps a custom domain only if REVIEW_VERIFIED_DOMAIN is set; a ZIP or release-tag deploy works with a warning; the Python helpers read PROJECT_ID from infra/deploy.env; MATERIALS_MAIL_DOMAINS is required; the firmware needs my own upload URL and recording public key.
 
 Rules for this chat:
 1. Explain each command in plain English before I run it: what it does, what it changes, and whether I can undo it.
@@ -208,16 +208,18 @@ The scripts read these settings (`infra/config.sh` has the full list and the def
 |---|---|
 | `PROJECT_ID` | Your project id. **Required.** |
 | `REGION` | Leave `us-east1` unless you have a reason. |
-| `REVIEW_DOMAIN` | **Required.** The hostname you want for the teacher review site, for example `review.myschool.org`. See Known gap 2: you can still use the plain Cloud Run address at first. |
-| `SCHOOL_PROFILE` | Your own short id, for example `myschool`. Leaving the default keeps the fictional demo school's name and the "do not record real students" reminder on the Record page. |
-| `MATERIALS_MAIL_DOMAINS` | Your school's email domain. The app only emails people in these domains. |
-| `MAILER_FROM`, `PARENT_EMAIL_REDIRECT_DOMAIN` | Your domain's From address and redirect domain (Known gap 5). Parent emails are never sent automatically; the redirect default sends drafts to the teacher's own inbox. |
+| `REVIEW_DOMAIN` | **Required.** The hostname you want for the teacher review site, for example `review.myschool.org`. Set `REVIEW_VERIFIED_DOMAIN` only once you have verified your domain (Known gap 2); until then the plain Cloud Run address is used. |
+| `SCHOOL_PROFILE` | **Required for a school.** Your own short id, for example `myschool`. Leaving the default (`everyday-heroes`) keeps the fictional demo school's name, the "do not record real students" reminder and the demo's defaults (staff.example mail, global materials region, deploys only from `main`). |
+| `MATERIALS_MAIL_DOMAINS` | **Required.** Your staff email domain(s), comma-separated, for example `myschool.org`. The review deploy refuses to run without it (Known gap 5). |
+| `MAILER_FROM`, `PARENT_EMAIL_REDIRECT_DOMAIN` | Optional: they default to your sender mailbox and your first mail domain (Known gap 5). Parent emails are never sent automatically; the redirect default sends drafts to the teacher's own inbox. |
 | `MAILER_SENDER_MAILBOX` | A mailbox used only if you turn on emailing class materials. You can leave it empty at first. |
+| `REVIEW_VERIFIED_DOMAIN` | Optional. The domain you verified with Google that `REVIEW_DOMAIN` sits under, for example `myschool.org`. Leave empty to skip the custom-domain mapping (Known gap 2). |
+| `MATERIALS_SVG_LOCATION`, `MATERIALS_IMAGE_LOCATION` | Optional. Default `us-central1` (Known gap 14). |
 | `GITHUB_ISSUES_REPO` | Leave empty to turn off teacher bug reports. |
 
 Save in `nano` with **Ctrl+O**, Enter, then **Ctrl+X**.
 
-Then, in the **same** Cloud Shell tab, load your project id for the Python helpers (Known gap 4):
+The Python helpers (`device_token.py` and others) read `PROJECT_ID` from this file too (Known gap 4). It is still handy to export it in your Cloud Shell tab for the `gcloud` commands in this guide:
 
 ```bash
 export PROJECT_ID=myschool-goalvera
@@ -230,7 +232,7 @@ The scripts set their own project for each command (`CLOUDSDK_CORE_PROJECT` in `
 **Prompt for Claude:**
 
 ```prompt
-I am about to create infra/deploy.env from infra/deploy.env.example in the Goalvera repo. Read infra/config.sh and infra/deploy.env.example and tell me, setting by setting, what each one does and what to put for a US school with the project id ______ and email domain ______. Point out every default that still refers to the demo (staff.example, example.org, example-project). Explain why Python helpers like infra/device_token.py need `export PROJECT_ID=...` even though deploy.env exists. Do not ask me for any password or key; deploy.env must never contain one.
+I am about to create infra/deploy.env from infra/deploy.env.example in the Goalvera repo. Read infra/config.sh and infra/deploy.env.example and tell me, setting by setting, what each one does and what to put for a US school with the project id ______ and email domain ______. Point out every default that still refers to the demo (staff.example, example.org, example-project). Confirm that the Python helpers like infra/device_token.py pick up PROJECT_ID from deploy.env. Do not ask me for any password or key; deploy.env must never contain one.
 ```
 
 ---
@@ -354,7 +356,7 @@ Then deploy:
 ./infra/deploy_review.sh
 ```
 
-It builds the web app, deploys the `review` service, and prints a service URL. If it says "not a clean origin/main", see Known gap 3 and [Troubleshooting](#troubleshooting). If it says staff.example is not verified, that is Known gap 2: ignore it and use the service URL (or the same name with the project number: `https://review-<PROJECT_NUMBER>.us-east1.run.app`, which the setup already authorized for sign-in). To find the project number: `gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)'`.
+It builds the web app, deploys the `review` service, and prints a service URL. If it says "not a clean origin/main or release tag", see Known gap 3 and [Troubleshooting](#troubleshooting). If it says "no custom domain mapping", that is expected until you set `REVIEW_VERIFIED_DOMAIN` (Known gap 2): use the service URL it prints (or the same name with the project number: `https://review-<PROJECT_NUMBER>.us-east1.run.app`, which the setup already authorized for sign-in). To find the project number: `gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)'`.
 
 ### 6c. Optional features (run after both deploys)
 
@@ -392,7 +394,7 @@ I am deploying Goalvera to project ______ with ./infra/deploy.sh and then ./infr
 
 ### Create the recording key
 
-The script is a **dry run** until you set `APPLY=1` (Known gap 9). Run the pipeline deploy first (Phase 6a), then:
+Run the pipeline deploy first (Phase 6a); the script checks that and stops if it is missing. It is a **dry run** until you set `APPLY=1` (Known gap 9):
 
 ```bash
 ./infra/setup_rec_key.sh             # dry run: prints what it would do
@@ -733,16 +735,17 @@ Paste the **exact** error into your AI chat. These are the ones this repository'
 |---|---|---|
 | `PROJECT_ID: set PROJECT_ID (your Google Cloud project id)...` | `infra/deploy.env` is missing or has no `PROJECT_ID` | Phase 3. Check the file is in `infra/` and spelled `deploy.env`. |
 | `REVIEW_DOMAIN: set REVIEW_DOMAIN...` | Same, for the review hostname | Add `REVIEW_DOMAIN=` to `deploy.env`. |
-| A Python helper acts on `example-project`, or `403`/`404` on the wrong bucket | You did not `export PROJECT_ID` | `export PROJECT_ID=your-id`, then try again (Known gap 4). |
+| `PROJECT_ID is not set`, or `403`/`404` on the wrong bucket | `infra/deploy.env` is missing or has another project | Fix `PROJECT_ID` in `infra/deploy.env` (or `export PROJECT_ID=your-id`), then try again (Known gap 4). |
 | `Billing must be enabled` / `BILLING_DISABLED` | The project has no billing | Phase 2, step 3. |
 | `PERMISSION_DENIED` on `setup.sh` | Your account is not Owner of the project | Check IAM; use the account that created the project. |
 | `Constraint constraints/... violated` (an org policy) | Your Workspace organization blocks it (for example, who may be granted access, or public Cloud Run) | Show your Workspace admin the exact message. Do not turn policies off without them. |
-| Deploy fails with a permission error from Cloud Build, Artifact Registry or Logging | The `builder` account has only `roles/run.builder` (Known gap 8) | `docs/PREVIEW.md` step 3 lists the extra project roles the builds needed (`logging.logWriter`, `artifactregistry.writer`, `storage.objectAdmin`). Ask Claude to read that section and give you the commands. |
-| `refusing to deploy: this checkout is not a clean origin/main` | You downloaded a ZIP, edited files under `app/` or `infra/`, or are on another branch | Re-clone with git (Phase 1), or undo your edits (`git status`, `git diff`). Only if you know why, `ALLOW_NON_MAIN=1 ./infra/deploy_review.sh`. |
+| Deploy fails with a permission error from Cloud Build, Artifact Registry or Logging | The project was set up with an older `setup.sh` (Known gap 8) | Run `./infra/setup.sh` again; it grants the builder `logging.logWriter`, `artifactregistry.writer` and `storage.objectAdmin`. |
+| `refusing to deploy: this checkout is not a clean origin/main or release tag` | You edited files under `app/` or `infra/`, or are on another branch | Commit or undo your edits (`git status`, `git diff`), or check out `main` or a release tag. Only if you know why, `ALLOW_NON_MAIN=1 ./infra/deploy_review.sh`. A ZIP download is accepted with a warning (Known gap 3). |
+| `refusing to deploy: set these in infra/deploy.env` | A required school setting is empty or still a demo value | Set the settings it names in `infra/deploy.env` (Known gap 5). |
 | `refusing to deploy: the journal table ... could not be confirmed` | `setup_journal.sh` was not run, or you cannot see the table | Run `./infra/setup_journal.sh`. |
 | `refusing to deploy with PLANNER_AI=live: review-web has no Vertex AI access` | The grant from Phase 5c is missing | Run it, or deploy with `PLANNER_AI=off`. |
 | `this deploy would change live settings` | A safety check on a re-deploy | Read the diff. If it is what you meant, add `ALLOW_ENV_CHANGE=1` (for `deploy.sh`). |
-| `staff.example is not verified ...` | Known gap 2 | Ignore; use the Cloud Run URL. |
+| `no custom domain mapping` or `<domain> is not verified` | `REVIEW_VERIFIED_DOMAIN` is unset, or Google has not verified it for the account deploying (Known gap 2) | Use the Cloud Run URL it prints, or verify the domain (`gcloud domains verify <domain>`) and deploy again. |
 | Sign-in page says you are "waiting for access" | You are not on the allowlist, or your email is not verified | `./infra/review_allowlist.py list`, then `add`. |
 | `auth/admin-restricted-operation` when signing in with Google | No sign-in account exists yet (sign-ups are off) | `./infra/review_allowlist.py add <email>` (it creates the account). |
 | Review site loads but sign-in fails or the API key is rejected | The page address is not one the key allows | Use `https://review-<PROJECT_NUMBER>.us-east1.run.app` or re-run `./infra/setup_review.sh` after your domain changes. |

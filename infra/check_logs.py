@@ -18,7 +18,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-PROJECT = os.environ.get("PROJECT_ID", "example-project")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deploy_env import load_into_environ, require_project  # noqa: E402
+
+load_into_environ()   # infra/deploy.env, same as infra/config.sh; the environment wins
+PROJECT = os.environ.get("PROJECT_ID", "")
 ROOT = Path(__file__).resolve().parents[1]
 
 NEEDLES = [
@@ -32,6 +36,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--hours", type=float, default=6)
     a = ap.parse_args()
+    require_project(PROJECT)
     roster = json.loads((ROOT / "app/samples/demo_roster.json").read_text())
     for c in roster["class_codes"].values():
         NEEDLES.extend(filter(None, [c.get("student_first_name"), *(c.get("teacher_name") or "").split()]))
