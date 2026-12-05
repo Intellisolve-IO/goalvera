@@ -75,6 +75,10 @@
 <li><strong>Missing build permissions.</strong> <code>infra/setup.sh</code> gives the builder account only <code>roles/run.builder</code>. <code>docs/PREVIEW.md</code> lists more roles the builds needed. If a deploy fails on permissions, see <a href="#troubleshooting">Troubleshooting</a>.</li>
 <li><strong><code>infra/setup_rec_key.sh</code> is a dry run unless you set <code>APPLY=1</code>,</strong> and its last command updates the pipeline service, so run it after the pipeline is deployed.</li>
 <li><strong>No Terraform.</strong> <code>app/cloud-terraform/</code> is a stub. Everything is shell scripts.</li>
+<li><strong>There is no one-step delete for one student's data.</strong> You can delete a single recording session (<code>infra/delete_session.py</code>), but not everything about one student in one go. Planner data, the roster and IEPs, and the activity journal never auto-expire. There is also no legal-hold option to freeze records that the usual retention rules would otherwise delete.</li>
+<li><strong>The scripts do not turn on staff MFA or Google data-access audit logs.</strong> Schools have to enable both by hand in the Google Cloud and Identity Platform (or Workspace) consoles.</li>
+<li><strong>Only the session student's first name is masked before audio notes go to Gemini.</strong> Other names spoken in the classroom can still appear in the transcript that is sent.</li>
+<li><strong>Classroom-materials AI models default to Google's global region, not the US.</strong> Speech-to-text and the main Gemini drafts run in the <code>us</code> multi-region, but the materials models (<code>MATERIALS_SVG_LOCATION</code> and <code>MATERIALS_IMAGE_LOCATION</code> in <code>infra/config.sh</code>) default to <code>global</code>. Set them to a US location if your district requires it.</li>
 </ol>
 <hr />
 <h2 id="what-you-need-before-you-start">What you need before you start</h2>

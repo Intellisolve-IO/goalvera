@@ -47,6 +47,10 @@ The repository was written by the team that runs the Goalvera demo, then publish
 8. **Missing build permissions.** `infra/setup.sh` gives the builder account only `roles/run.builder`. `docs/PREVIEW.md` lists more roles the builds needed. If a deploy fails on permissions, see [Troubleshooting](#troubleshooting).
 9. **`infra/setup_rec_key.sh` is a dry run unless you set `APPLY=1`,** and its last command updates the pipeline service, so run it after the pipeline is deployed.
 10. **No Terraform.** `app/cloud-terraform/` is a stub. Everything is shell scripts.
+11. **There is no one-step delete for one student's data.** You can delete a single recording session (`infra/delete_session.py`), but not everything about one student in one go. Planner data, the roster and IEPs, and the activity journal never auto-expire. There is also no legal-hold option to freeze records that the usual retention rules would otherwise delete.
+12. **The scripts do not turn on staff MFA or Google data-access audit logs.** Schools have to enable both by hand in the Google Cloud and Identity Platform (or Workspace) consoles.
+13. **Only the session student's first name is masked before audio notes go to Gemini.** Other names spoken in the classroom can still appear in the transcript that is sent.
+14. **Classroom-materials AI models default to Google's global region, not the US.** Speech-to-text and the main Gemini drafts run in the `us` multi-region, but the materials models (`MATERIALS_SVG_LOCATION` and `MATERIALS_IMAGE_LOCATION` in `infra/config.sh`) default to `global`. Set them to a US location if your district requires it.
 
 ---
 
