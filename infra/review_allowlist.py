@@ -31,8 +31,12 @@ sys.path.insert(0, str(ROOT / "app/backend-pipeline"))
 
 from review_api.auth import ALLOWLIST_OBJECT, normalize_email  # noqa: E402
 
-PROJECT = os.environ.get("PROJECT_ID", "example-project")
-BUCKET = os.environ.get("BUCKET", f"{PROJECT}-recordings")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deploy_env import load_into_environ, require_project  # noqa: E402
+
+load_into_environ()   # infra/deploy.env, same as infra/config.sh; the environment wins
+PROJECT = os.environ.get("PROJECT_ID", "")
+BUCKET = os.environ.get("BUCKET") or f"{PROJECT}-recordings"
 
 
 def edit(store, action: str, email: str | None = None, admin: bool = False, rbt: bool = False) -> list[dict]:
@@ -73,10 +77,10 @@ def main() -> int:
         store = LocalStore(a.local_dir)
     elif a.adc:
         from review_api.store import GcsStore
-        store = GcsStore(BUCKET, PROJECT)
+        store = GcsStore(BUCKET, require_project(PROJECT))
     else:
         from review_api.store import GcloudCliStore
-        store = GcloudCliStore(BUCKET, PROJECT)
+        store = GcloudCliStore(BUCKET, require_project(PROJECT))
     if a.action != "list" and not a.email:
         ap.error("email required")
     if a.admin and a.rbt:

@@ -24,11 +24,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from pathlib import Path
 import re
 import sys
 
-PROJECT = os.environ.get("PROJECT_ID", "example-project")
-BUCKET = os.environ.get("BUCKET", f"{PROJECT}-recordings")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deploy_env import load_into_environ, require_project  # noqa: E402
+
+load_into_environ()   # infra/deploy.env, same as infra/config.sh; the environment wins
+PROJECT = os.environ.get("PROJECT_ID", "")
+BUCKET = os.environ.get("BUCKET") or f"{PROJECT}-recordings"
 REC_RE = re.compile(r"^rec/(?P<device>[a-z0-9-]+)/(?P<stem>\d{8}_\d{6}_[A-Za-z0-9-]+)\.(wav|json)$")
 
 
@@ -38,6 +43,7 @@ def main() -> int:
     ap.add_argument("--object", help="the uploaded object path instead of the recording id")
     ap.add_argument("--yes", action="store_true", help="really delete (default is a dry run)")
     a = ap.parse_args()
+    require_project(PROJECT)
     os.environ.setdefault("GOOGLE_CLOUD_QUOTA_PROJECT", PROJECT)
     from google.cloud import storage
 

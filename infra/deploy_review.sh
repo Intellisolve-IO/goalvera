@@ -112,6 +112,10 @@ if [[ "$DRY_RUN" == 1 ]]; then
   P="projects/$PROJECT_ID"
   SA_URL() { echo "https://iam.googleapis.com/v1/$P/serviceAccounts/$1"; }
   say "Plan for $ACCOUNT in $PROJECT_ID (dry run: nothing is changed)"
+  if msg="$(require_school_settings 2>&1)"; then step "school settings in infra/deploy.env" ""
+  else step "school settings in infra/deploy.env" "$(tr '\n' ' ' <<<"$msg")"; fi
+  if [[ -n "$REVIEW_VERIFIED_DOMAIN" ]]; then printf '  [info]   custom domain: %s (verified domain %s)\n' "$REVIEW_DOMAIN" "$REVIEW_VERIFIED_DOMAIN"
+  else printf '  [info]   custom domain: none (REVIEW_VERIFIED_DOMAIN unset); the run.app address is used\n'; fi
   if msg="$(journal_check)"; then step "journal table check (JOURNAL_MODE=bigquery)" ""
   else step "journal table check (JOURNAL_MODE=bigquery)" "bigquery.tables.get on $JOURNAL_DATASET.$JOURNAL_TABLE
            bq: $(tr -s '\n ' ' ' <<<"$msg" | cut -c1-240)"; fi
@@ -174,18 +178,43 @@ print("  image: " + c.get("image", "?") + " -> new build of this checkout")'
   exit 0
 fi
 
-# Deploys only from main (repo rule, Oct 9): the checkout must be origin/main exactly, clean.
-# ALLOW_NON_MAIN=1 overrides for an emergency; say why in the PR/card. (DEPLOY_MAIN_REF: tests.)
+# A real school's required settings (demo profiles skip this; infra/config.sh).
+require_school_settings || exit 1
+[[ "$GOALVERA_DEMO_PROFILE" == 1 ]] && echo "note: SCHOOL_PROFILE=$SCHOOL_PROFILE is a fictional demo profile (demo defaults apply). A real school sets its own id in infra/deploy.env."
+
+# Where this deploy comes from (DEPLOY_REQUIRE_MAIN in infra/config.sh).
+# 1 (demo profiles): only a clean origin/main (repo rule, Oct 9).
+# 0 (schools): also a clean release tag, or a copy with no git history (ZIP), with a warning.
+# Either way ALLOW_NON_MAIN=1 overrides for an emergency; say why in the PR/card. (DEPLOY_MAIN_REF: tests.)
+IS_GIT=0; git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 && \
+  [[ "$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" == "$(cd "$ROOT" && pwd -P)" ]] && IS_GIT=1
 if [[ "${ALLOW_NON_MAIN:-0}" != 1 ]]; then
   MAIN_REF="${DEPLOY_MAIN_REF:-origin/main}"
-  [[ -z "${DEPLOY_MAIN_REF:-}" ]] && { git -C "$ROOT" fetch -q origin main 2>/dev/null || true; }
-  if [[ "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" != "$(git -C "$ROOT" rev-parse --verify -q "$MAIN_REF" 2>/dev/null)" ]] \
-     || { [[ -z "${DEPLOY_MAIN_REF:-}" ]] && ! git -C "$ROOT" diff --quiet HEAD -- app infra 2>/dev/null; }; then
-    echo "refusing to deploy: this checkout is not a clean origin/main. Deploys only from main. Nothing was deployed." >&2
+  if [[ "$IS_GIT" == 1 ]]; then
+    [[ -z "${DEPLOY_MAIN_REF:-}" ]] && { git -C "$ROOT" fetch -q origin main 2>/dev/null || true; }
+    CLEAN=1; git -C "$ROOT" diff --quiet HEAD -- app infra 2>/dev/null || CLEAN=0
+    ON_MAIN=0; [[ "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" == "$(git -C "$ROOT" rev-parse --verify -q "$MAIN_REF" 2>/dev/null)" ]] && ON_MAIN=1
+    TAG="$(git -C "$ROOT" describe --tags --exact-match HEAD 2>/dev/null || true)"
+    if [[ "$ON_MAIN" == 1 ]] && { [[ -n "${DEPLOY_MAIN_REF:-}" ]] || [[ "$CLEAN" == 1 ]]; }; then
+      :
+    elif [[ "$DEPLOY_REQUIRE_MAIN" != 1 && -n "$TAG" && "$CLEAN" == 1 ]]; then
+      echo "WARNING: deploying release tag $TAG (not origin/main). Make sure it is the release you meant." >&2
+    else
+      if [[ "$DEPLOY_REQUIRE_MAIN" == 1 ]]; then
+        echo "refusing to deploy: this checkout is not a clean origin/main. Deploys only from main. Nothing was deployed." >&2
+      else
+        echo "refusing to deploy: this checkout is not a clean origin/main or release tag (another branch, or files under app/ or infra/ were edited). Check out main or a release tag (git status shows what changed), or set ALLOW_NON_MAIN=1 if you mean it. Nothing was deployed." >&2
+      fi
+      exit 1
+    fi
+  elif [[ "$DEPLOY_REQUIRE_MAIN" == 1 ]]; then
+    echo "refusing to deploy: this is not a git checkout. Deploys only from main. Nothing was deployed." >&2
     exit 1
+  else
+    echo "WARNING: $ROOT is not a git checkout (a ZIP download?). Deploying the files as they are; the review site will show commit 'unknown'. Use git clone so updates and the deployed version are traceable." >&2
   fi
 fi
-COMMIT="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || true)"
+COMMIT=""; [[ "$IS_GIT" == 1 ]] && COMMIT="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || true)"
 [[ -n "$COMMIT" ]] && ! git -C "$ROOT" diff --quiet HEAD -- app infra 2>/dev/null && COMMIT+="-dirty"
 
 # Journal (): always on. No silent fallback to off.
@@ -249,16 +278,23 @@ say "Custom domain $REVIEW_DOMAIN"
 TOKEN="$(gcloud auth print-access-token)"
 DM="https://${REGION}-run.googleapis.com/apis/domains.cloudrun.com/v1/namespaces/${PROJECT_ID}/domainmappings"
 dm() { curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" "$@"; }
+if [[ -z "$REVIEW_VERIFIED_DOMAIN" || "$REVIEW_DOMAIN" == *.run.app ]]; then
+  echo "no custom domain mapping (REVIEW_VERIFIED_DOMAIN is not set in infra/deploy.env)."
+  echo "The review site is at $RUN_URL"
+  echo "To use $REVIEW_DOMAIN: verify its domain (gcloud domains verify <your-domain>), set"
+  echo "REVIEW_VERIFIED_DOMAIN=<your-domain> in infra/deploy.env, and re-run this script."
+  exit 0
+fi
 if dm "$DM/$REVIEW_DOMAIN" >/dev/null 2>&1; then
   echo "mapping exists"
-elif gcloud domains list-user-verified --format='value(id)' | grep -qx "staff.example"; then
+elif gcloud domains list-user-verified --format='value(id)' | grep -qx "$REVIEW_VERIFIED_DOMAIN"; then
   dm -X POST "$DM" --data "{\"apiVersion\": \"domains.cloudrun.com/v1\", \"kind\": \"DomainMapping\",
     \"metadata\": {\"name\": \"$REVIEW_DOMAIN\", \"namespace\": \"$PROJECT_ID\"},
     \"spec\": {\"routeName\": \"$REVIEW_SERVICE\"}}" >/dev/null
   echo "mapping created"; sleep 10
 else
-  echo "staff.example is not verified for $(gcloud config get-value account 2>/dev/null) in Search Console."
-  echo "Verify it (gcloud domains verify staff.example), then re-run this script."
+  echo "$REVIEW_VERIFIED_DOMAIN is not verified for $(gcloud config get-value account 2>/dev/null) in Search Console."
+  echo "Verify it (gcloud domains verify $REVIEW_VERIFIED_DOMAIN), then re-run this script."
 fi
 dm "$DM/$REVIEW_DOMAIN" 2>/dev/null | python3 -c '
 import json, sys
