@@ -22,6 +22,9 @@ git ls-files | rg -i '\.(wav|pcm|raw|mp3|m4a|flac|ogg|pem)$'   # must print noth
 
 All project-specific values (Google Cloud project, region, bucket, review domain, mail sender) come from the
 environment or `infra/deploy.env` (copy `infra/deploy.env.example`). See [`infra/README.md`](infra/README.md).
+
+**Deploying for a school?** Start with the step-by-step guide for non-developers, with prompts you can paste into Claude or another AI assistant: [`docs/DEPLOY-SCHOOLS.md`](docs/DEPLOY-SCHOOLS.md) (also at <https://goalvera.app/install>).
+
 The recorder's recording **public** key is a build-time input and is never committed:
 
 ```bash

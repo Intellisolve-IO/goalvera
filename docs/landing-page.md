@@ -32,3 +32,7 @@ The first command makes a temporary preview URL. Only David publishes to product
 
 Add `goalvera.app` (and `www.goalvera.app`) in the Firebase console under Hosting, then add the A/TXT records
 Firebase shows to the `goalvera-app` Cloud DNS zone. DNS changes are made by the domain owner.
+
+## School install guide (`/install`)
+
+`site/install.html` is generated from `docs/DEPLOY-SCHOOLS.md` by `python3 docs/tools/build_install_page.py` (needs `pip install markdown`). Edit the Markdown, rebuild, and commit both. Styles are `site/install.css`; the copy buttons are `site/install.js` (self-hosted, no third-party script). The page is linked from the homepage header and footer. It has no form and no analytics.
