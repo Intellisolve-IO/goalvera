@@ -123,6 +123,8 @@ if [[ "$GOALVERA_DEMO_PROFILE" == 1 ]]; then : "${MATERIALS_IMAGE_LOCATION:=glob
 : "${JOURNAL_TABLE:=activity}"
 : "${JOURNAL_REPORTS_DATASET:=goalvera_journal_reports}"   # authorized view only; reports read here
 : "${JOURNAL_READER_SA_NAME:=journal-reader}"
+: "${JOURNAL_RETENTION_DAYS:=1095}"          # activity journal: after 3 years the student id is blanked, rows kept
+: "${JOURNAL_HOLD_TABLE:=legal_hold}"       # students on legal hold (infra/legal_hold.py, setup_journal_expiry.sh)
 : "${JOURNAL_APPEND_ROLE:=journalAppender}"
 : "${JOURNAL_MAX_BYTES:=1073741824}"     # per report query (1 GiB)
 JOURNAL_READER_SA="${JOURNAL_READER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"

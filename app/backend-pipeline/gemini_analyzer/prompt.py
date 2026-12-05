@@ -4,6 +4,9 @@ Privacy rule: the student's first name never goes to the AI. The prompt says
 "the student", and the first name is also replaced with "the student" in the
 transcript and the IEP goal text before sending. The name is put back into the
 returned notes afterwards (reinsert_first_name), on our side.
+Every OTHER name in the school roster (other students, teachers, staff) is masked too, one way
+("another student", "a staff member"): common/rostermask.py. Without a roster only the session
+student is masked, so the pipeline must pass the roster it already reads (pipeline_service/main.py).
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ import re
 from typing import Any
 
 from common.namematch import name_pattern
+from common.rostermask import build_masks, mask_obj
 
 PROMPT_VERSION = "ocr-gemini-v4-2026-10"   # v4: Teacher Notes photos; v3: no per-session parent email
 STUDENT_PLACEHOLDER = "the student"
@@ -130,13 +134,16 @@ or printed on the photo; refer to the person only as "the student"; do not descr
 """
 
 
-def build_user_prompt(transcript: dict, media_ids: list[str] | None = None) -> str:
-    """The text sent to the AI. Contains no student first name (see module doc).
+def build_user_prompt(transcript: dict, media_ids: list[str] | None = None, roster: Any = None) -> str:
+    """The text sent to the AI. Contains no roster name (see module doc).
 
+    roster: the school roster; every name in it other than the session student's is masked.
     media_ids: the Teacher Notes photos sent alongside (as image parts, after this text)."""
     first = transcript.get("student_first_name")
     goals = _redact_obj(transcript.get("iep_goals", []), first)
     turns = _redact_obj(transcript.get("speaker_turns", []), first)
+    masks = build_masks(roster or {}, first)
+    goals, turns = mask_obj(goals, masks), mask_obj(turns, masks)
     text = USER_TEMPLATE.format(
         student_label=STUDENT_PLACEHOLDER,
         iep_goals_json=json.dumps(goals, indent=2),
