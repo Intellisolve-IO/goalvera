@@ -74,8 +74,10 @@ def _client():
     return genai.Client(api_key=api_key) if api_key else genai.Client()
 
 
-def _call_gemini(transcript: dict[str, Any], images: list[dict] | None = None) -> dict[str, Any]:
-    """Live call. The request carries no student first name (prompt.py privacy rule).
+def _call_gemini(transcript: dict[str, Any], images: list[dict] | None = None,
+                 roster: dict | None = None) -> dict[str, Any]:
+    """Live call. The request carries no roster name (prompt.py privacy rule): the session student
+    is "the student", every other roster name is masked from `roster`.
 
     images: Teacher Notes photos [{"media_id", "mime", "data": bytes}], sent as image
     parts after the text. The photos themselves cannot be redacted; the prompt forbids copying any
@@ -83,7 +85,7 @@ def _call_gemini(transcript: dict[str, Any], images: list[dict] | None = None) -
     from .schema import OUTPUT_SCHEMA
 
     images = images or []
-    user_prompt = build_user_prompt(transcript, [i["media_id"] for i in images])
+    user_prompt = build_user_prompt(transcript, [i["media_id"] for i in images], roster)
     client = _client()
     contents: Any = user_prompt
     if images:
@@ -157,7 +159,7 @@ def analyze_transcript(
                                          "Offline fixture: photo attached; no AI notes in offline mode.",
                                          "related_goal_ids": []} for i in images]
     else:
-        result = _call_gemini(transcript, images)
+        result = _call_gemini(transcript, images, roster)
         source = "vertex_gemini_live" if _use_vertex() else "gemini_live"
 
     errors = validate_output(result)

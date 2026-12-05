@@ -47,9 +47,9 @@ The repository was written by the team that runs the Goalvera demo, then publish
 8. **Fixed: build permissions.** `infra/setup.sh` now gives the builder account every role `docs/PREVIEW.md` lists: `roles/run.builder`, `roles/logging.logWriter`, `roles/artifactregistry.writer` and `roles/storage.objectAdmin`. If you ran an older `setup.sh`, run it again (it is safe to re-run).
 9. **Fixed: `infra/setup_rec_key.sh` checks the order.** It first checks that the key ring, the pipeline service account and the deployed pipeline service exist, and stops with the step to run if one is missing. It is still a dry run until you set `APPLY=1` (the HSM key costs about $2.50 a month), and it says so. It is safe to re-run.
 10. **No Terraform.** `app/cloud-terraform/` is a stub. Everything is shell scripts.
-11. **There is no one-step delete for one student's data.** You can delete a single recording session (`infra/delete_session.py`), but not everything about one student in one go. Planner data, the roster and IEPs, and the activity journal never auto-expire. There is also no legal-hold option to freeze records that the usual retention rules would otherwise delete.
+11. **Fixed: one delete command per student, retention rules, legal hold.** `infra/delete_student.py <student_id> --yes` removes a student's sessions, planner data and parent-email records and blanks their id in the activity journal (rows stay). Planner data is deleted when the next school year starts (`infra/new_school_year.py`), not on a date. Activity-journal rows lose their student id after 3 years (`infra/journal_expire.py`, optionally monthly with `infra/setup_journal_expiry.sh`). A legal hold (`infra/legal_hold.py`) pauses all of this: data that would have been deleted is moved to a `trash/` area instead (kept, hidden from the app). See [Deleting data](#deleting-data-one-student-a-new-year-legal-hold). **Still open:** the roster and IEP entries are school-managed files that you remove by hand (Known gap 1), and there is no roster import yet, so nothing calls `new_school_year.py` automatically.
 12. **Partly fixed: audit logs on, MFA by hand.** `infra/setup.sh` now turns on Google **Data Access audit logs** (who read or changed data) for Cloud Storage, Cloud KMS, Vertex AI, Speech-to-Text, BigQuery, Secret Manager and Identity Platform, through `infra/setup_audit_logs.sh` (`--check` only reports). They are kept for `LOG_RETENTION_DAYS` (7) days in the `_Default` log bucket and are billable past Logging's free allotment. **Staff MFA (two-step sign-in) is still yours to turn on**, in Google Workspace (or Identity Platform) for staff and in Google Cloud for project admins. An app-side check is a later item.
-13. **Only the session student's first name is masked before audio notes go to Gemini.** Other names spoken in the classroom can still appear in the transcript that is sent.
+13. **Fixed: every roster name is masked before audio notes go to Gemini.** Besides the session student, all other students' names (first, last, every part) become "another student" and all teacher and staff names, with their "Ms./Mr./Dr." title, become "a staff member", one way, before the text is sent (`common/rostermask.py`). Limits: a name spelled differently from the roster, a nickname that is not in it, and anything written on a photo are not caught; a roster name that is also an ordinary word (for example "Will") is masked wherever it appears. The roster must be loaded for this to work (Known gap 1).
 14. **Fixed: classroom-materials AI models run in the US.** For a school, `MATERIALS_SVG_LOCATION` and `MATERIALS_IMAGE_LOCATION` default to `us-central1` instead of `global`. Both can be changed in `infra/deploy.env`.
 
 ---
@@ -707,6 +707,47 @@ Then also remove or disable the person in your Workspace and in the Firebase con
 ```
 
 Check the project id first. Deletes are final.
+
+### Deleting data: one student, a new year, legal hold
+
+Run these from Cloud Shell in the repository folder. Every command is a **dry run** until you add `--yes`, and every one reads `infra/deploy.env`. Student ids are the internal ones (for example `stu_101`), never names.
+
+**One student (a parent's request, a student leaves):**
+
+```bash
+./infra/delete_student.py stu_101            # dry run: lists everything
+./infra/delete_student.py stu_101 --yes
+```
+
+It removes that student's sessions (audio, transcript, notes, approval, audit records, photos), their planner summaries and notes, and their parent-email draft records, and **blanks their id in the activity journal** (the rows stay, with no student on them). Two things to know:
+
+- A session that several students were linked to is **not** deleted (it holds the other children's record too). The command lists it. Decide: `delete_session.py <id>` for that recording, or run again with `--include-shared`.
+- Journal rows written in the last ~90 minutes are still in BigQuery's "streaming buffer" and cannot be changed yet. The command prints how many rows still name the student and exits with code 3. **Run the same command again after about 90 minutes**; it is safe to repeat and does only what is left. The last line says `nothing left` when it is finished.
+- It does not remove the student from your roster file. Do that yourself.
+
+**A new school year:** planner data is not deleted on a date. It is deleted when the next year's setup starts:
+
+```bash
+./infra/new_school_year.py --school-year 2027-28 --yes
+```
+
+Run it first, before you load the new year's roster. It deletes everything under `planner/` (plans, student summaries, teacher notes, lesson-plan materials) and records the year in `config/school_year.json`. There is no roster import in Goalvera yet, so nothing runs this for you.
+
+**The activity journal:** after 3 years (`JOURNAL_RETENTION_DAYS=1095`) the student id is blanked in old rows and the rows stay: who did what, and when, is kept. Run `./infra/journal_expire.py` (dry run, then `--yes`) now and then, or turn on the monthly schedule:
+
+```bash
+APPLY=1 ./infra/setup_journal_expiry.sh      # optional; a BigQuery scheduled query
+```
+
+**Legal hold:** if a lawyer or the district says records must be kept, pause deletion:
+
+```bash
+./infra/legal_hold.py set --student stu_101 --ref CASE-12 --yes   # or --school for everyone
+./infra/legal_hold.py status
+./infra/legal_hold.py release --student stu_101 --yes
+```
+
+While a hold is on, `delete_student.py` and `new_school_year.py` **move** the data to the `trash/` area of the recordings bucket instead of deleting it (kept, and invisible to the app, because no service account can read `trash/` and no automatic rule touches it), and the held student's journal ids are not blanked. The bucket's automatic rules (audio after 7 days, transcripts, drafts, approvals and audit records after 30 days) would still delete held data on their own, so the hold also **copies** it to `trash/`: `legal_hold.py set` does that once, and **`./infra/legal_hold.py sweep --yes` must be run again at least every 3 days (daily is better) for as long as a hold lasts.** A missed run can lose data that expired in between. Releasing a hold does **not** empty or restore `trash/`: a person decides what to do with it (a project owner can list it with `gcloud storage ls -r gs://<bucket>/trash/` and remove it with `gcloud storage rm -r`). Ask your lawyer before you delete anything held.
 
 ### Shutting down or cutting cost
 
