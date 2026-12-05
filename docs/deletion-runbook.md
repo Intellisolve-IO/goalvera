@@ -51,3 +51,19 @@ The planner keeps its own records under `planner/` in the same bucket. They are
 - **Deleting a session** (`delete_session.py`) does not remove planner records. The weekly summary lists the session IDs it drew on (`source_sessions`), but holds no transcript text. To delete everything about a student, run both scripts.
 - **Activity journal:** entries for planner views, saves and AI drafts (`planner_*`) hold IDs only and follow the journal's own retention.
 - **Vertex AI:** with `PLANNER_AI=live`, drafts go to Gemini with names masked. The same caching note as point 8 above applies. The demo default is `offline`, a local stand-in that makes no AI call.
+
+## One student, a new school year, legal hold
+
+Added for schools. Details and the reasoning are in `docs/DEPLOY-SCHOOLS.md`, "Deleting data".
+
+- **One student:** `./infra/delete_student.py <student_id>` (dry run), then `--yes`. Removes their sessions, planner data and
+  parent-email records and blanks their id in the activity journal (rows stay). Sessions shared with other students are kept
+  and listed (`--include-shared` or `delete_session.py`). Journal rows from the last ~90 minutes cannot be blanked yet: the
+  command reports them (exit code 3); run it again later, it is safe to repeat.
+- **New school year:** `./infra/new_school_year.py --school-year 2027-28 --yes` deletes everything under `planner/`. Run it before
+  loading the new year's roster.
+- **Journal:** `./infra/journal_expire.py` blanks student ids in rows older than `JOURNAL_RETENTION_DAYS` (1095). Optional
+  monthly schedule: `infra/setup_journal_expiry.sh`.
+- **Legal hold:** `./infra/legal_hold.py set --student <id>` (or `--school`). Deletes become moves to `trash/`; journal ids of held
+  students are kept; `legal_hold.py sweep --yes` (at least every 3 days) copies what the 7/30-day lifecycle rules would delete.
+  `release` does not empty `trash/`.
