@@ -67,3 +67,6 @@ infra/deploy.env
 box-secrets.json
 .env
 infra/review_allowlist.json
+
+# Firebase CLI local cache
+.firebase/
