@@ -23,8 +23,12 @@ import re
 import sys
 from pathlib import Path
 
-PROJECT = os.environ.get("PROJECT_ID", "example-project")
-BUCKET = os.environ.get("BUCKET", f"{PROJECT}-recordings")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deploy_env import load_into_environ, require_project  # noqa: E402
+
+load_into_environ()   # infra/deploy.env, same as infra/config.sh; the environment wins
+PROJECT = os.environ.get("PROJECT_ID", "")
+BUCKET = os.environ.get("BUCKET") or f"{PROJECT}-recordings"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app/backend-pipeline"))
 
 
@@ -61,6 +65,7 @@ def main() -> int:
         names = sorted(str(p.relative_to(root)) for x in pre for p in (root / x).rglob("*") if p.is_file())
         delete = lambda n: (root / n).unlink()  # noqa: E731
     else:
+        require_project(PROJECT)
         os.environ.setdefault("GOOGLE_CLOUD_QUOTA_PROJECT", PROJECT)
         from google.cloud import storage
         b = storage.Client(project=PROJECT).bucket(BUCKET)

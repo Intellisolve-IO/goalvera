@@ -66,19 +66,19 @@
 <p>The repository was written by the team that runs the Goalvera demo, then published. A fresh school will hit these. None is a reason to stop, but tell your AI assistant about them (the <a href="#the-starter-prompt">starter prompt</a> does).</p>
 <ol>
 <li><strong>Your roster is not turn-key.</strong> <code>infra/deploy.sh</code> and <code>infra/deploy_review.sh</code> copy <code>app/samples/demo_roster.json</code> (the <strong>fictional</strong> Everyday Heroes Academy) to <code>gs://&lt;project&gt;-recordings/config/demo_roster.json</code> on every deploy. The review site uses that file for teachers, classes and students. There is no documented, supported way to load a real school roster, and nothing keeps a real roster from being overwritten by the next deploy. <strong>Do not put real student names in a public fork.</strong> Until this is fixed, treat your first deployment as a pilot on fictional data.</li>
-<li><strong>Domain mapping is hard-wired to someone else's domain.</strong> <code>infra/deploy_review.sh</code> only creates the custom-domain mapping when the verified domain is the literal string <code>staff.example</code>. For your school it will print "not verified" and carry on. Use the plain Cloud Run address (<code>https://review-&lt;PROJECT_NUMBER&gt;.us-east1.run.app</code>) or map your own domain by hand.</li>
-<li><strong>Deploys insist on a clean <code>origin/main</code>.</strong> <code>infra/deploy_review.sh</code> refuses to run unless your checkout is exactly <code>origin/main</code> with no edits to <code>app/</code> or <code>infra/</code>. A downloaded ZIP has no git history and is refused, and so is a clone where you edited the roster. <code>ALLOW_NON_MAIN=1</code> is the script's own override.</li>
-<li><strong>The Python helpers ignore <code>infra/deploy.env</code>.</strong> <code>device_token.py</code>, <code>review_allowlist.py</code>, <code>signin_accounts.py</code>, <code>delete_session.py</code>, <code>check_logs.py</code> and others default to <code>PROJECT_ID=example-project</code>. Always <code>export PROJECT_ID=...</code> in your shell first.</li>
-<li><strong>Defaults still point at the demo.</strong> <code>MATERIALS_MAIL_DOMAINS</code>, <code>MAILER_FROM</code> and <code>PARENT_EMAIL_REDIRECT_DOMAIN</code> default to <code>staff.example</code>; the firmware's <code>RECORDER_UPLOAD_URL</code> defaults to <code>https://upload.example.org</code> and its OTA bucket and manifest URL to <code>example-project-firmware</code>. Set your own (Phases 3 and 9).</li>
+<li><strong>Fixed: the custom domain comes from your settings.</strong> <code>infra/deploy_review.sh</code> maps <code>REVIEW_DOMAIN</code> only when you set <code>REVIEW_VERIFIED_DOMAIN</code> in <code>infra/deploy.env</code> to a domain you verified with Google (<code>gcloud domains verify &lt;your-domain&gt;</code>) that <code>REVIEW_DOMAIN</code> sits under. Leave it unset at first: the script skips the mapping and prints the plain Cloud Run address (<code>https://review-&lt;PROJECT_NUMBER&gt;.us-east1.run.app</code>) to use.</li>
+<li><strong>Fixed: you can deploy from a release tag or a ZIP download.</strong> For a school (any <code>SCHOOL_PROFILE</code> other than the demo's), <code>infra/deploy_review.sh</code> accepts a clean <code>origin/main</code>, a clean release tag (for example <code>git checkout v1.2.0</code>), or a copy with no git history (a ZIP), and prints a WARNING for the last two. A git checkout with uncommitted edits to <code>app/</code> or <code>infra/</code> is still refused; commit them or set <code>ALLOW_NON_MAIN=1</code> if you know why. The demo profile still deploys only from <code>main</code> (<code>DEPLOY_REQUIRE_MAIN=1</code>).</li>
+<li><strong>Fixed: the Python helpers read <code>infra/deploy.env</code>.</strong> <code>device_token.py</code>, <code>review_allowlist.py</code>, <code>signin_accounts.py</code>, <code>delete_session.py</code>, <code>check_logs.py</code> and the rest take <code>PROJECT_ID</code> (and <code>BUCKET</code>) from <code>infra/deploy.env</code>, and stop with a clear message if it is missing instead of falling back to <code>example-project</code>. A value you <code>export</code> in the shell still wins.</li>
+<li><strong>Partly fixed: no more demo mail defaults.</strong> For a school, <code>MATERIALS_MAIL_DOMAINS</code> has no default and is required; <code>MAILER_FROM</code> defaults to your <code>MAILER_SENDER_MAILBOX</code> and <code>PARENT_EMAIL_REDIRECT_DOMAIN</code> to your first mail domain. <code>deploy_review.sh</code> refuses to deploy if any of them is empty or still says <code>staff.example</code>, <code>example.org</code> or <code>example.com</code>. <strong>Still open:</strong> the firmware's <code>RECORDER_UPLOAD_URL</code> defaults to <code>https://upload.example.org</code> and its OTA bucket and manifest URL to <code>example-project-firmware</code>. Set your own (Phase 9).</li>
 <li><strong>The recorder firmware is built by you, not downloaded.</strong> There is no published release. The build needs ESP-IDF 5.4.x, <strong>your</strong> recording public key from Cloud KMS, and your upload URL. The OTA signing key and bucket in the repo are placeholders, so a school build has no automatic update channel unless you create one (<code>firmware/recorder-idf/docs/ota.md</code>).</li>
 <li><strong>Teacher Notes photo/QR setup is blocked on <code>main</code>.</strong> On <code>main</code>, <code>infra/setup_media.sh</code> stops unless the project id is the demo's. The fix is in open pull request <a href="https://github.com/Intellisolve-IO/goalvera/pull/2" target="_blank" rel="noopener noreferrer">#2</a>. Skip that step until it is merged.</li>
-<li><strong>Missing build permissions.</strong> <code>infra/setup.sh</code> gives the builder account only <code>roles/run.builder</code>. <code>docs/PREVIEW.md</code> lists more roles the builds needed. If a deploy fails on permissions, see <a href="#troubleshooting">Troubleshooting</a>.</li>
-<li><strong><code>infra/setup_rec_key.sh</code> is a dry run unless you set <code>APPLY=1</code>,</strong> and its last command updates the pipeline service, so run it after the pipeline is deployed.</li>
+<li><strong>Fixed: build permissions.</strong> <code>infra/setup.sh</code> now gives the builder account every role <code>docs/PREVIEW.md</code> lists: <code>roles/run.builder</code>, <code>roles/logging.logWriter</code>, <code>roles/artifactregistry.writer</code> and <code>roles/storage.objectAdmin</code>. If you ran an older <code>setup.sh</code>, run it again (it is safe to re-run).</li>
+<li><strong>Fixed: <code>infra/setup_rec_key.sh</code> checks the order.</strong> It first checks that the key ring, the pipeline service account and the deployed pipeline service exist, and stops with the step to run if one is missing. It is still a dry run until you set <code>APPLY=1</code> (the HSM key costs about $2.50 a month), and it says so. It is safe to re-run.</li>
 <li><strong>No Terraform.</strong> <code>app/cloud-terraform/</code> is a stub. Everything is shell scripts.</li>
-<li><strong>There is no one-step delete for one student's data.</strong> You can delete a single recording session (<code>infra/delete_session.py</code>), but not everything about one student in one go. Planner data, the roster and IEPs, and the activity journal never auto-expire. There is also no legal-hold option to freeze records that the usual retention rules would otherwise delete.</li>
-<li><strong>The scripts do not turn on staff MFA or Google data-access audit logs.</strong> Schools have to enable both by hand in the Google Cloud and Identity Platform (or Workspace) consoles.</li>
-<li><strong>Only the session student's first name is masked before audio notes go to Gemini.</strong> Other names spoken in the classroom can still appear in the transcript that is sent.</li>
-<li><strong>Classroom-materials AI models default to Google's global region, not the US.</strong> Speech-to-text and the main Gemini drafts run in the <code>us</code> multi-region, but the materials models (<code>MATERIALS_SVG_LOCATION</code> and <code>MATERIALS_IMAGE_LOCATION</code> in <code>infra/config.sh</code>) default to <code>global</code>. Set them to a US location if your district requires it.</li>
+<li><strong>Fixed: one delete command per student, retention rules, legal hold.</strong> <code>infra/delete_student.py &lt;student_id&gt; --yes</code> removes a student's sessions, planner data and parent-email records and blanks their id in the activity journal (rows stay). Planner data is deleted when the next school year starts (<code>infra/new_school_year.py</code>), not on a date. Activity-journal rows lose their student id after 3 years (<code>infra/journal_expire.py</code>, optionally monthly with <code>infra/setup_journal_expiry.sh</code>). A legal hold (<code>infra/legal_hold.py</code>) pauses all of this: data that would have been deleted is moved to a <code>trash/</code> area instead (kept, hidden from the app). See <a href="#deleting-data-one-student-a-new-year-legal-hold">Deleting data</a>. <strong>Still open:</strong> the roster and IEP entries are school-managed files that you remove by hand (Known gap 1), and there is no roster import yet, so nothing calls <code>new_school_year.py</code> automatically.</li>
+<li><strong>Partly fixed: audit logs on, MFA by hand.</strong> <code>infra/setup.sh</code> now turns on Google <strong>Data Access audit logs</strong> (who read or changed data) for Cloud Storage, Cloud KMS, Vertex AI, Speech-to-Text, BigQuery, Secret Manager and Identity Platform, through <code>infra/setup_audit_logs.sh</code> (<code>--check</code> only reports). They are kept for <code>LOG_RETENTION_DAYS</code> (7) days in the <code>_Default</code> log bucket and are billable past Logging's free allotment. <strong>Staff MFA (two-step sign-in) is still yours to turn on</strong>, in Google Workspace (or Identity Platform) for staff and in Google Cloud for project admins. An app-side check is a later item.</li>
+<li><strong>Fixed: every roster name is masked before audio notes go to Gemini.</strong> Besides the session student, all other students' names (first, last, every part) become "another student" and all teacher and staff names, with their "Ms./Mr./Dr." title, become "a staff member", one way, before the text is sent (<code>common/rostermask.py</code>). Limits: a name spelled differently from the roster, a nickname that is not in it, and anything written on a photo are not caught; a roster name that is also an ordinary word (for example "Will") is masked wherever it appears. The roster must be loaded for this to work (Known gap 1).</li>
+<li><strong>Fixed: classroom-materials AI models run in the US.</strong> For a school, <code>MATERIALS_SVG_LOCATION</code> and <code>MATERIALS_IMAGE_LOCATION</code> default to <code>us-central1</code> instead of <code>global</code>. Both can be changed in <code>infra/deploy.env</code>.</li>
 </ol>
 <hr />
 <h2 id="what-you-need-before-you-start">What you need before you start</h2>
@@ -156,7 +156,7 @@ The deployment guide is docs/DEPLOY-SCHOOLS.md in that repo. Read it first, then
 
 My context: Google Cloud project id: ______ . Billing is set up: yes/no. I work in Google Cloud Shell. The only supported recorder is the Hosyond ESP32-S3 3.5&quot; board. I am in the US.
 
-Known problems in the repo (from the guide): the sample roster is fictional and overwritten on every deploy; deploy_review.sh only maps the domain &quot;staff.example&quot;; deploy_review.sh needs a clean origin/main; the Python helpers default to PROJECT_ID=example-project unless I export it; the firmware needs my own upload URL and recording public key.
+Known problems in the repo (from the guide): the sample roster is fictional and overwritten on every deploy; deploy_review.sh maps a custom domain only if REVIEW_VERIFIED_DOMAIN is set; a ZIP or release-tag deploy works with a warning; the Python helpers read PROJECT_ID from infra/deploy.env; MATERIALS_MAIL_DOMAINS is required; the firmware needs my own upload URL and recording public key.
 
 Rules for this chat:
 1. Explain each command in plain English before I run it: what it does, what it changes, and whether I can undo it.
@@ -239,23 +239,31 @@ nano infra/deploy.env
 </tr>
 <tr>
 <td><code>REVIEW_DOMAIN</code></td>
-<td><strong>Required.</strong> The hostname you want for the teacher review site, for example <code>review.myschool.org</code>. See Known gap 2: you can still use the plain Cloud Run address at first.</td>
+<td><strong>Required.</strong> The hostname you want for the teacher review site, for example <code>review.myschool.org</code>. Set <code>REVIEW_VERIFIED_DOMAIN</code> only once you have verified your domain (Known gap 2); until then the plain Cloud Run address is used.</td>
 </tr>
 <tr>
 <td><code>SCHOOL_PROFILE</code></td>
-<td>Your own short id, for example <code>myschool</code>. Leaving the default keeps the fictional demo school's name and the "do not record real students" reminder on the Record page.</td>
+<td><strong>Required for a school.</strong> Your own short id, for example <code>myschool</code>. Leaving the default (<code>everyday-heroes</code>) keeps the fictional demo school's name, the "do not record real students" reminder and the demo's defaults (staff.example mail, global materials region, deploys only from <code>main</code>).</td>
 </tr>
 <tr>
 <td><code>MATERIALS_MAIL_DOMAINS</code></td>
-<td>Your school's email domain. The app only emails people in these domains.</td>
+<td><strong>Required.</strong> Your staff email domain(s), comma-separated, for example <code>myschool.org</code>. The review deploy refuses to run without it (Known gap 5).</td>
 </tr>
 <tr>
 <td><code>MAILER_FROM</code>, <code>PARENT_EMAIL_REDIRECT_DOMAIN</code></td>
-<td>Your domain's From address and redirect domain (Known gap 5). Parent emails are never sent automatically; the redirect default sends drafts to the teacher's own inbox.</td>
+<td>Optional: they default to your sender mailbox and your first mail domain (Known gap 5). Parent emails are never sent automatically; the redirect default sends drafts to the teacher's own inbox.</td>
 </tr>
 <tr>
 <td><code>MAILER_SENDER_MAILBOX</code></td>
 <td>A mailbox used only if you turn on emailing class materials. You can leave it empty at first.</td>
+</tr>
+<tr>
+<td><code>REVIEW_VERIFIED_DOMAIN</code></td>
+<td>Optional. The domain you verified with Google that <code>REVIEW_DOMAIN</code> sits under, for example <code>myschool.org</code>. Leave empty to skip the custom-domain mapping (Known gap 2).</td>
+</tr>
+<tr>
+<td><code>MATERIALS_SVG_LOCATION</code>, <code>MATERIALS_IMAGE_LOCATION</code></td>
+<td>Optional. Default <code>us-central1</code> (Known gap 14).</td>
 </tr>
 <tr>
 <td><code>GITHUB_ISSUES_REPO</code></td>
@@ -264,13 +272,13 @@ nano infra/deploy.env
 </tbody>
 </table></div>
 <p>Save in <code>nano</code> with <strong>Ctrl+O</strong>, Enter, then <strong>Ctrl+X</strong>.</p>
-<p>Then, in the <strong>same</strong> Cloud Shell tab, load your project id for the Python helpers (Known gap 4):</p>
+<p>The Python helpers (<code>device_token.py</code> and others) read <code>PROJECT_ID</code> from this file too (Known gap 4). It is still handy to export it in your Cloud Shell tab for the <code>gcloud</code> commands in this guide:</p>
 <div class="code"><button type="button" class="copy" data-copy>Copy</button><pre><code>export PROJECT_ID=myschool-goalvera
 gcloud config get-value project
 echo &quot;$PROJECT_ID&quot;
 </code></pre></div>
 <p>The scripts set their own project for each command (<code>CLOUDSDK_CORE_PROJECT</code> in <code>config.sh</code>) and never change your default, so <code>gcloud config get-value project</code> may print something else. That is fine as long as <code>echo "$PROJECT_ID"</code> is yours.</p>
-<div class="prompt"><div class="prompt-head"><span>Prompt for Claude or any AI assistant</span><button type="button" class="copy" data-copy>Copy prompt</button></div><pre><code>I am about to create infra/deploy.env from infra/deploy.env.example in the Goalvera repo. Read infra/config.sh and infra/deploy.env.example and tell me, setting by setting, what each one does and what to put for a US school with the project id ______ and email domain ______. Point out every default that still refers to the demo (staff.example, example.org, example-project). Explain why Python helpers like infra/device_token.py need `export PROJECT_ID=...` even though deploy.env exists. Do not ask me for any password or key; deploy.env must never contain one.
+<div class="prompt"><div class="prompt-head"><span>Prompt for Claude or any AI assistant</span><button type="button" class="copy" data-copy>Copy prompt</button></div><pre><code>I am about to create infra/deploy.env from infra/deploy.env.example in the Goalvera repo. Read infra/config.sh and infra/deploy.env.example and tell me, setting by setting, what each one does and what to put for a US school with the project id ______ and email domain ______. Point out every default that still refers to the demo (staff.example, example.org, example-project). Confirm that the Python helpers like infra/device_token.py pick up PROJECT_ID from deploy.env. Do not ask me for any password or key; deploy.env must never contain one.
 </code></pre></div>
 <hr />
 <h2 id="phase-4-enable-the-apis-and-build-the-foundation">Phase 4. Enable the APIs and build the foundation</h2>
@@ -344,7 +352,7 @@ echo &quot;$PROJECT_ID&quot;
 <p>Then deploy:</p>
 <div class="code"><button type="button" class="copy" data-copy>Copy</button><pre><code>./infra/deploy_review.sh
 </code></pre></div>
-<p>It builds the web app, deploys the <code>review</code> service, and prints a service URL. If it says "not a clean origin/main", see Known gap 3 and <a href="#troubleshooting">Troubleshooting</a>. If it says staff.example is not verified, that is Known gap 2: ignore it and use the service URL (or the same name with the project number: <code>https://review-&lt;PROJECT_NUMBER&gt;.us-east1.run.app</code>, which the setup already authorized for sign-in). To find the project number: <code>gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)'</code>.</p>
+<p>It builds the web app, deploys the <code>review</code> service, and prints a service URL. If it says "not a clean origin/main or release tag", see Known gap 3 and <a href="#troubleshooting">Troubleshooting</a>. If it says "no custom domain mapping", that is expected until you set <code>REVIEW_VERIFIED_DOMAIN</code> (Known gap 2): use the service URL it prints (or the same name with the project number: <code>https://review-&lt;PROJECT_NUMBER&gt;.us-east1.run.app</code>, which the setup already authorized for sign-in). To find the project number: <code>gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)'</code>.</p>
 <h3 id="6c-optional-features-run-after-both-deploys">6c. Optional features (run after both deploys)</h3>
 <p>Each of these is a one-time, repeatable script, and each has <code>--check</code> to see what is missing without changing anything. Without them, the matching feature shows but "saving fails":</p>
 <div class="code"><button type="button" class="copy" data-copy>Copy</button><pre><code>./infra/setup_branding.sh        # school name + logo in Settings
@@ -396,7 +404,7 @@ echo &quot;$PROJECT_ID&quot;
 </tbody>
 </table></div>
 <h3 id="create-the-recording-key">Create the recording key</h3>
-<p>The script is a <strong>dry run</strong> until you set <code>APPLY=1</code> (Known gap 9). Run the pipeline deploy first (Phase 6a), then:</p>
+<p>Run the pipeline deploy first (Phase 6a); the script checks that and stops if it is missing. It is a <strong>dry run</strong> until you set <code>APPLY=1</code> (Known gap 9):</p>
 <div class="code"><button type="button" class="copy" data-copy>Copy</button><pre><code>./infra/setup_rec_key.sh             # dry run: prints what it would do
 APPLY=1 ./infra/setup_rec_key.sh     # really creates the HSM key (about $2.50 a month)
 </code></pre></div>
@@ -635,6 +643,31 @@ git log -5 --oneline          # read what changed, with Claude if you like
 ./infra/delete_session.py &lt;recording_id&gt; --yes    # really deletes
 </code></pre></div>
 <p>Check the project id first. Deletes are final.</p>
+<h3 id="deleting-data-one-student-a-new-year-legal-hold">Deleting data: one student, a new year, legal hold</h3>
+<p>Run these from Cloud Shell in the repository folder. Every command is a <strong>dry run</strong> until you add <code>--yes</code>, and every one reads <code>infra/deploy.env</code>. Student ids are the internal ones (for example <code>stu_101</code>), never names.</p>
+<p><strong>One student (a parent's request, a student leaves):</strong></p>
+<div class="code"><button type="button" class="copy" data-copy>Copy</button><pre><code>./infra/delete_student.py stu_101            # dry run: lists everything
+./infra/delete_student.py stu_101 --yes
+</code></pre></div>
+<p>It removes that student's sessions (audio, transcript, notes, approval, audit records, photos), their planner summaries and notes, and their parent-email draft records, and <strong>blanks their id in the activity journal</strong> (the rows stay, with no student on them). Two things to know:</p>
+<ul>
+<li>A session that several students were linked to is <strong>not</strong> deleted (it holds the other children's record too). The command lists it. Decide: <code>delete_session.py &lt;id&gt;</code> for that recording, or run again with <code>--include-shared</code>.</li>
+<li>Journal rows written in the last ~90 minutes are still in BigQuery's "streaming buffer" and cannot be changed yet. The command prints how many rows still name the student and exits with code 3. <strong>Run the same command again after about 90 minutes</strong>; it is safe to repeat and does only what is left. The last line says <code>nothing left</code> when it is finished.</li>
+<li>It does not remove the student from your roster file. Do that yourself.</li>
+</ul>
+<p><strong>A new school year:</strong> planner data is not deleted on a date. It is deleted when the next year's setup starts:</p>
+<div class="code"><button type="button" class="copy" data-copy>Copy</button><pre><code>./infra/new_school_year.py --school-year 2027-28 --yes
+</code></pre></div>
+<p>Run it first, before you load the new year's roster. It deletes everything under <code>planner/</code> (plans, student summaries, teacher notes, lesson-plan materials) and records the year in <code>config/school_year.json</code>. There is no roster import in Goalvera yet, so nothing runs this for you.</p>
+<p><strong>The activity journal:</strong> after 3 years (<code>JOURNAL_RETENTION_DAYS=1095</code>) the student id is blanked in old rows and the rows stay: who did what, and when, is kept. Run <code>./infra/journal_expire.py</code> (dry run, then <code>--yes</code>) now and then, or turn on the monthly schedule:</p>
+<div class="code"><button type="button" class="copy" data-copy>Copy</button><pre><code>APPLY=1 ./infra/setup_journal_expiry.sh      # optional; a BigQuery scheduled query
+</code></pre></div>
+<p><strong>Legal hold:</strong> if a lawyer or the district says records must be kept, pause deletion:</p>
+<div class="code"><button type="button" class="copy" data-copy>Copy</button><pre><code>./infra/legal_hold.py set --student stu_101 --ref CASE-12 --yes   # or --school for everyone
+./infra/legal_hold.py status
+./infra/legal_hold.py release --student stu_101 --yes
+</code></pre></div>
+<p>While a hold is on, <code>delete_student.py</code> and <code>new_school_year.py</code> <strong>move</strong> the data to the <code>trash/</code> area of the recordings bucket instead of deleting it (kept, and invisible to the app, because no service account can read <code>trash/</code> and no automatic rule touches it), and the held student's journal ids are not blanked. The bucket's automatic rules (audio after 7 days, transcripts, drafts, approvals and audit records after 30 days) would still delete held data on their own, so the hold also <strong>copies</strong> it to <code>trash/</code>: <code>legal_hold.py set</code> does that once, and <strong><code>./infra/legal_hold.py sweep --yes</code> must be run again at least every 3 days (daily is better) for as long as a hold lasts.</strong> A missed run can lose data that expired in between. Releasing a hold does <strong>not</strong> empty or restore <code>trash/</code>: a person decides what to do with it (a project owner can list it with <code>gcloud storage ls -r gs://&lt;bucket&gt;/trash/</code> and remove it with <code>gcloud storage rm -r</code>). Ask your lawyer before you delete anything held.</p>
 <h3 id="shutting-down-or-cutting-cost">Shutting down or cutting cost</h3>
 <ul>
 <li><strong>Pause everything but keep the data:</strong> Cloud Run already scales to zero. To stop uploads, revoke device tokens.</li>
@@ -668,9 +701,9 @@ git log -5 --oneline          # read what changed, with Claude if you like
 <td>Add <code>REVIEW_DOMAIN=</code> to <code>deploy.env</code>.</td>
 </tr>
 <tr>
-<td>A Python helper acts on <code>example-project</code>, or <code>403</code>/<code>404</code> on the wrong bucket</td>
-<td>You did not <code>export PROJECT_ID</code></td>
-<td><code>export PROJECT_ID=your-id</code>, then try again (Known gap 4).</td>
+<td><code>PROJECT_ID is not set</code>, or <code>403</code>/<code>404</code> on the wrong bucket</td>
+<td><code>infra/deploy.env</code> is missing or has another project</td>
+<td>Fix <code>PROJECT_ID</code> in <code>infra/deploy.env</code> (or <code>export PROJECT_ID=your-id</code>), then try again (Known gap 4).</td>
 </tr>
 <tr>
 <td><code>Billing must be enabled</code> / <code>BILLING_DISABLED</code></td>
@@ -689,13 +722,18 @@ git log -5 --oneline          # read what changed, with Claude if you like
 </tr>
 <tr>
 <td>Deploy fails with a permission error from Cloud Build, Artifact Registry or Logging</td>
-<td>The <code>builder</code> account has only <code>roles/run.builder</code> (Known gap 8)</td>
-<td><code>docs/PREVIEW.md</code> step 3 lists the extra project roles the builds needed (<code>logging.logWriter</code>, <code>artifactregistry.writer</code>, <code>storage.objectAdmin</code>). Ask Claude to read that section and give you the commands.</td>
+<td>The project was set up with an older <code>setup.sh</code> (Known gap 8)</td>
+<td>Run <code>./infra/setup.sh</code> again; it grants the builder <code>logging.logWriter</code>, <code>artifactregistry.writer</code> and <code>storage.objectAdmin</code>.</td>
 </tr>
 <tr>
-<td><code>refusing to deploy: this checkout is not a clean origin/main</code></td>
-<td>You downloaded a ZIP, edited files under <code>app/</code> or <code>infra/</code>, or are on another branch</td>
-<td>Re-clone with git (Phase 1), or undo your edits (<code>git status</code>, <code>git diff</code>). Only if you know why, <code>ALLOW_NON_MAIN=1 ./infra/deploy_review.sh</code>.</td>
+<td><code>refusing to deploy: this checkout is not a clean origin/main or release tag</code></td>
+<td>You edited files under <code>app/</code> or <code>infra/</code>, or are on another branch</td>
+<td>Commit or undo your edits (<code>git status</code>, <code>git diff</code>), or check out <code>main</code> or a release tag. Only if you know why, <code>ALLOW_NON_MAIN=1 ./infra/deploy_review.sh</code>. A ZIP download is accepted with a warning (Known gap 3).</td>
+</tr>
+<tr>
+<td><code>refusing to deploy: set these in infra/deploy.env</code></td>
+<td>A required school setting is empty or still a demo value</td>
+<td>Set the settings it names in <code>infra/deploy.env</code> (Known gap 5).</td>
 </tr>
 <tr>
 <td><code>refusing to deploy: the journal table ... could not be confirmed</code></td>
@@ -713,9 +751,9 @@ git log -5 --oneline          # read what changed, with Claude if you like
 <td>Read the diff. If it is what you meant, add <code>ALLOW_ENV_CHANGE=1</code> (for <code>deploy.sh</code>).</td>
 </tr>
 <tr>
-<td><code>staff.example is not verified ...</code></td>
-<td>Known gap 2</td>
-<td>Ignore; use the Cloud Run URL.</td>
+<td><code>no custom domain mapping</code> or <code>&lt;domain&gt; is not verified</code></td>
+<td><code>REVIEW_VERIFIED_DOMAIN</code> is unset, or Google has not verified it for the account deploying (Known gap 2)</td>
+<td>Use the Cloud Run URL it prints, or verify the domain (<code>gcloud domains verify &lt;domain&gt;</code>) and deploy again.</td>
 </tr>
 <tr>
 <td>Sign-in page says you are "waiting for access"</td>
